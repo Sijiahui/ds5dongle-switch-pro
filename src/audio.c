@@ -1,5 +1,6 @@
 #include "audio.h"
 #include "audio_retry.h"
+#include "ns2_short.h"
 #include "ds5_usb_audio.h"
 #include "bt_hid_host.h"
 #include "ds5_protocol.h"
@@ -497,6 +498,7 @@ void audio_task(void *arg)
     uint32_t send_fail_streak = 0;
     uint32_t pro_send_failures = 0;
     uint64_t pro_next_us = 0;
+    unsigned fraction=0;
 
     for (;;) {
         /* Pro mode bypasses the speaker pipeline but still must send the
@@ -511,14 +513,20 @@ void audio_task(void *arg)
         if (!pcm && (usb_gamepad_switch_mode() || usb_gamepad_pro2_mode())) {
             uint64_t now = bflb_mtimer_get_time_us();
             if (!usb_gamepad_configured() || bt_hid_host_get_state() != BT_HID_STATE_CONNECTED) {
-                pro_send_failures=0;pro_next_us=0;
+                pro_send_failures=0;pro_next_us=0;fraction=0;
             } else if (now >= pro_next_us) {
-                /* 64 stereo samples at 3kHz = 21 1/3ms per BT packet.
-                 * No Opus work and no USB Audio stream needed in Pro mode. */
+                bool short_pcm=usb_gamepad_pro2_mode();
                 usb_gamepad_switch_render((uint32_t)(now / 1000),
-                    config_get()->haptics_gain, (int8_t *)&haptic_slots, 64);
-                int result=send_audio_report(false);
+                    config_get()->haptics_gain,(int8_t *)&haptic_slots,short_pcm?32:64);
+                int result;
+                if (short_pcm) {
+                    uint8_t pkt[DS5_BT_OUTPUT_EXT_SIZE];
+                    ns2_short_packet(pkt,haptic_slots[0],ds5_next_output_seq(),packet_counter++,0x10);
+                    result=bt_hid_host_send_output(pkt,sizeof(pkt));
+                    if(result) ++haptic_packets_failed; else ++haptic_packets_sent;
+                } else result=send_audio_report(false);
                 uint32_t retry=pro_audio_retry_delay_us(&pro_send_failures,result);
+                if(short_pcm && !result) retry=ns2_tick_us(&fraction);
                 if(result && pro_send_failures==3)
                     LOG_WRN("[AUDIO] Pro TX congestion; backing off without disconnecting input\n");
                 pro_next_us = pro_audio_deadline(now,pro_next_us,retry,result);

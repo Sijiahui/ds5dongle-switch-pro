@@ -8,3 +8,5 @@ cc -std=c11 -Wall -Wextra -Werror -Wno-unused-parameter -DLOG_LEVEL=0 -fsanitize
 ./build-tests/pro-audio-test
 cc -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined -Isrc tests/timeline_test.c src/switch_pro.c -lm -o build-tests/timeline-test
 ./build-tests/timeline-test
+cc -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined -DLOG_LEVEL=0 -Isrc -Itests/stubs tests/short_test.c src/ds5_protocol.c -o build-tests/short-test
+./build-tests/short-test

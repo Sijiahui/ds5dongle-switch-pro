@@ -15,4 +15,12 @@ static inline uint64_t pro_audio_deadline(uint64_t now,uint64_t prev,uint32_t de
 {
     return (!result && prev && now-prev<2000 ? prev : now) + delay;
 }
+/* 32 / 3000 seconds. Carry the 2/3 microsecond remainder. */
+static inline uint32_t ns2_tick_us(unsigned *fraction)
+{
+    *fraction+=2;
+    if (*fraction<3) return 10666;
+    *fraction-=3;
+    return 10667;
+}
 #endif

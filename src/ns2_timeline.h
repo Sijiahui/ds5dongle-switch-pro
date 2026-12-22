@@ -2,9 +2,9 @@
 #define NS2_TIMELINE_H
 #include "ns2_bridge.h"
 
-/* One 64-pair stereo packet at 3 kHz. Use USB arrival times, not the
+/* One 32-pair stereo packet at 3 kHz. Use USB arrival times, not the
  * number of reports, since the host also leaves gaps between effects. */
-enum { NS2_DEPTH = 16, NS2_PAIRS = 64 };
+enum { NS2_DEPTH = 16, NS2_PAIRS = 32 };
 struct ns2_event { struct ns2_frame frame; uint64_t us; };
 struct ns2_slots {
     struct ns2_event ring[NS2_DEPTH], held;
@@ -33,7 +33,7 @@ static inline bool ns2_push(struct ns2_slots *q,const uint8_t *p,unsigned n,uint
 static inline void ns2_take(struct ns2_slots *q,struct ns2_window *w,uint64_t now)
 {
     uint64_t elapsed=now-q->last_tx;
-    w->span=q->last_tx && elapsed>=16000 && elapsed<=26000 ? (uint32_t)elapsed : 21333;
+    w->span=q->last_tx && elapsed>=8000 && elapsed<=13500 ? (uint32_t)elapsed : 10667;
     w->start=now>w->span ? now-w->span : 0;
     w->count=1;
     w->event[0]=q->held;

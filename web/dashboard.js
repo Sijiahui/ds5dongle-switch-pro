@@ -67,7 +67,7 @@ function mustReconnect(next){
 function updateSummary(){
   const mode=Number($('controller_mode').value);
   document.querySelectorAll('[data-mode]').forEach(b=>b.classList.toggle('selected',Number(b.dataset.mode)===mode||(Number(b.dataset.mode)===2&&mode<=2)));
-  $('mode-note').textContent=mode===6?'独立 Switch 2 Pro 实验协议：输入、体感及 SDL 基础震动转换；静音键映射 C。无耳麦音频，完整 HD Rumble 2 和 Switch 2 主机均未验证。':mode===5?'电脑 XInput + 四通道 USB 音频：前两通道声音，后两通道触觉；普通音频可在音频页转为触觉。音频播放优先于双马达震动，无麦克风。':mode===4&&firmware.includes('NS2HD-A1')?'USB 耳麦实验模式。插入手柄耳机后输出立体声，支持麦克风输入。主机兼容性待实测。':mode===4?'增加独立 USB 麦克风接口。先在电脑选择此输入设备测试，Switch 2 的复合设备兼容性待实测。':mode===3?'一代 Switch Pro 协议。主机开启有线通信；浏览器普通手柄输入使用标准 0x3F，模拟器可切为完整报告。':'保留 DualSense 原生音频、麦克风、自适应扳机和键鼠功能。';
+  $('mode-note').textContent=mode===6?'独立 Switch 2 Pro 实验协议：输入、体感及 SDL 基础震动转换；静音键映射 C。无耳麦音频，完整 HD Rumble 2 和 Switch 2 主机均未验证。':mode===5?'电脑 XInput + 四通道 USB 音频：前两通道声音，后两通道触觉；普通音频可在音频页转为触觉。音频播放优先于双马达震动，无麦克风。':mode===4&&/NS2HD-A[123]/.test(firmware)?'USB 耳麦实验模式。插入手柄耳机后输出立体声，支持麦克风输入。主机兼容性待实测。':mode===4?'增加独立 USB 麦克风接口。先在电脑选择此输入设备测试，Switch 2 的复合设备兼容性待实测。':mode===3?'一代 Switch Pro 协议。主机开启有线通信；浏览器普通手柄输入使用标准 0x3F，模拟器可切为完整报告。':'保留 DualSense 原生音频、麦克风、自适应扳机和键鼠功能。';
   if(mode===5&&diagnostic?.extended&&!(diagnostic.capabilities&16))$('mode-note').textContent='当前固件仅提供基础 XInput；四通道音频与音频触觉需要刷入 r5 或更新固件。';
   if(mode===6){
     const revision=Number(firmware.match(/Pro-dev1 r(\d+)/)?.[1]||0);
@@ -218,7 +218,7 @@ async function read(){
   const version=new TextDecoder().decode(await receive(0xf8)).replace(/\0.*$/s,'');
   const state=decodeStatus(await receive(0xf9));
   if(generation!==readGeneration)throw Error('读取期间设备已经断开，请重新连接。');
-  labels[4]=/NS2HD-A[12]/.test(version)?'Pro + USB 耳麦':'Pro + USB 麦克风';
+  labels[4]=/NS2HD-A[123]/.test(version)?'Pro + USB 耳麦':'Pro + USB 麦克风';
   original=cfg;firmware=version;renderStatus(state);showConfig(cfg);failures=0;
   $('device').textContent=`${device.productName||'DS5 接收器'} · ${version}`;
   $('firmware-value').textContent=version;

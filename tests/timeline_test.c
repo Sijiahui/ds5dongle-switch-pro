@@ -18,18 +18,18 @@ int main(void) {
     uint64_t start=UINT32_MAX-1000000ULL,next=start;
     unsigned crossings[2]={0}; int prev[2]={0};
     int max_error=0;
-    for(unsigned k=1;k<=168750;k++) {
-        uint64_t now=start+(uint64_t)k*64000/3;
+    for(unsigned k=1;k<=337500;k++) {
+        uint64_t now=start+(uint64_t)k*32000/3;
         while(next<now) {
             assert(ns2_push(&q,p,64,next));next+=4000;
         }
         ns2_take(&q,&w,now);
         ns2_render(&w,&s,1,pcm);
-        for(unsigned i=0;i<64;i++) for(unsigned c=0;c<2;c++) {
+        for(unsigned i=0;i<32;i++) for(unsigned c=0;c<2;c++) {
             int v=pcm[2*i+c];
             if(prev[c]<=0 && v>0) ++crossings[c];
             prev[c]=v;
-            unsigned sample=(k-1)*64+i;
+            unsigned sample=(k-1)*32+i;
             int ref=(int)(31.5*sin(6.283185307179586*(c?320:160)*(sample%3000)/3000));
             int err=abs(v-ref);
             if(err>max_error)max_error=err;
@@ -41,6 +41,6 @@ int main(void) {
     assert(crossings[1]>=1151999 && crossings[1]<=1152001);
     ns2_take(&q,&w,next+1000000);
     ns2_render(&w,&s,1,pcm);
-    for(unsigned i=0;i<128;i++) assert(!pcm[i]);
+    for(unsigned i=0;i<64;i++) assert(!pcm[i]);
     return 0;
 }

@@ -5,7 +5,7 @@ export function compareVersions(a,b){
   const x=parse(a),y=parse(b);for(let i=0;i<x.length;i++)if(x[i]!==y[i])return Math.sign(x[i]-y[i]);return 0;
 }
 export const firmwareRevision=value=>Number(/\br(\d+)\b/.exec(value)?.[1]||0);
-export const firmwareSupportsUpdate=value=>/^LCT616-DS5 \d+\.\d+ Pro-dev1 r\d+(?: u1-a\d+| NS2HD(?:-A[12])?)?$/.test(value);
+export const firmwareSupportsUpdate=value=>/^LCT616-DS5 \d+\.\d+ Pro-dev1 r\d+(?: u1-a\d+| NS2HD(?:-A[123])?)?$/.test(value);
 export function firmwareDowngrade(target,current){
   const wanted=firmwareRevision(target.revision||''),running=firmwareRevision(current||'');
   if(wanted!==running)return wanted<running;

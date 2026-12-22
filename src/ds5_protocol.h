@@ -5,6 +5,8 @@
 #include <stdbool.h>
 #include <string.h>
 
+uint8_t ds5_next_output_seq(void);
+
 #define DS5_BT_INPUT_REPORT_ID    0x31
 #define DS5_BT_OUTPUT_REPORT_ID   0x31
 #define DS5_USB_INPUT_REPORT_ID   0x01
