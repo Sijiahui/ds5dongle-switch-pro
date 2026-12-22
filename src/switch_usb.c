@@ -38,12 +38,15 @@ static const uint8_t base_config[] = {
 
 
 
-/* HID interface 0 remains unchanged; optional UAC1 microphone is interfaces
- * 1/2 with an IAD. Each endpoint number has its own BL616 FIFO: 4, 1, 2. */
+/* HID interface 0 remains unchanged; UAC1 headset uses AC 1, mic 2 and playback 3.
+ * Each direction needs a dedicated BL616 FIFO. */
 static const uint8_t mic_desc[] = {
-    8,11,1,2,1,0,0,0,                         /* Audio function IAD */
+    8,11,1,3,1,0,0,0,                         /* Audio function IAD */
     9,4,1,0,0,1,1,0,0,                       /* AC interface 1 */
-    9,0x24,1,0,1,40,0,1,2,                   /* AC header, AS=2 */
+    10,0x24,1,0,1,72,0,2,2,3,                /* AC header, AS=2,3 */
+    12,0x24,2,1,1,1,0,2,3,0,0,0,             /* USB streaming IT */
+    10,0x24,6,2,1,1,3,0,0,0,                 /* master volume + mute */
+    9,0x24,3,3,2,3,0,2,0,                    /* headphones OT */
     12,0x24,2,4,1,2,0,2,3,0,0,0,             /* microphone IT #4 */
     10,0x24,6,5,4,1,1,0,0,0,                 /* FU #5: master mute */
     9,0x24,3,6,1,1,0,5,0,                    /* USB streaming OT #6 */
@@ -52,6 +55,12 @@ static const uint8_t mic_desc[] = {
     7,0x24,1,6,1,1,0,                        /* PCM, link OT #6 */
     11,0x24,2,1,2,2,16,1,0x80,0xbb,0,        /* 2ch 16bit 48kHz */
     9,5,SWITCH_USB_MIC_EP,5,196,0,1,0,0,       /* asynchronous ISO IN */
+    7,0x25,1,0,0,0,0,
+    9,4,SWITCH_USB_HP_STREAM,0,0,1,2,0,0,
+    9,4,SWITCH_USB_HP_STREAM,1,1,1,2,0,0,
+    7,0x24,1,1,1,1,0,
+    11,0x24,2,1,2,2,16,1,0x80,0xbb,0,
+    9,5,SWITCH_USB_HP_EP,9,196,0,1,0,0,
     7,0x25,1,0,0,0,0
 };
 
@@ -70,10 +79,10 @@ const uint8_t *switch_usb_config_descriptor(bool mic, bool high_speed,
     if (mic) { memcpy(config+n, mic_desc, sizeof(mic_desc)); n += sizeof(mic_desc); }
     config[1] = other_speed ? 7 : 2;
     config[2] = (uint8_t)n; config[3] = (uint8_t)(n >> 8);
-    config[4] = mic ? 3 : 1;
+    config[4] = mic ? 4 : 1;
     for (unsigned i = 9; i < n; i += config[i]) {
         if (config[i+1] == 5) {
-            config[i+6] = config[i+2] == SWITCH_USB_MIC_EP ?
+            config[i+6] = (config[i+3] & 3) == 1 ?
                 (high_speed ? 4 : 1) : (high_speed ? 7 : 8);
         }
     }

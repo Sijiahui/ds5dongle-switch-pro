@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+mkdir -p build-tests
+cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -DLOG_LEVEL=0 -Wno-unused-parameter -Isrc -Itests/stubs tests/ns2_bridge_test.c src/usb_wake.c src/switch_pro.c -lm -o build-tests/ns2-test
+./build-tests/ns2-test
+cc -std=c11 -Wall -Wextra -Werror -Wno-unused-parameter -DLOG_LEVEL=0 -fsanitize=address,undefined -Isrc -Itests/stubs tests/pro_audio_test.c src/ds5_usb_audio.c -o build-tests/pro-audio-test
+./build-tests/pro-audio-test

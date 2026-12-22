@@ -1,11 +1,14 @@
 #include "ds5_usb_audio.h"
 #include "audio.h"
+#include "switch_usb.h"
+#include "pro_audio.h"
 #include "state_mgr.h"
 #include "usb_gamepad.h"
 #include "usbd_core.h"
 #include "usbd_audio.h"
 #include "FreeRTOS.h"
 #include "semphr.h"
+#include "task.h"
 #include <string.h>
 #include "debug_log.h"
 #include "bflb_mtimer.h"
@@ -218,18 +221,46 @@ static volatile uint32_t mic_ring_wr = 0;
 static volatile uint32_t mic_ring_rd = 0;
 static volatile bool     mic_active  = false;
 static volatile bool     mic_usb_muted = false;
-static bool pro_mic_only;
+static bool pro_headset, suspended, restore_in, restore_out;
+static volatile bool retry_read, retry_write;
+
+static void arm_rx(uint8_t busid)
+{
+    retry_read = usbd_ep_start_read(busid,audio_out_ep.ep_addr,iso_rx_buf,
+                                    pro_headset ? 196 : sizeof(iso_rx_buf)) < 0;
+}
+void usb_audio_suspend(void)
+{
+    if (suspended) return;
+    bool in = mic_active, out = stream_active;
+    usb_audio_stop();
+    usb_audio_mic_stop();
+    audio_set_mic_active(false);
+    suspended = true;
+    restore_in = in;
+    restore_out = out;
+}
+
+void usb_audio_resume(uint8_t busid)
+{
+    if (!suspended) return;
+    suspended = false;
+    if (restore_in && !mic_active) usbd_audio_open(busid,USB_AUDIO_INTF_MIC);
+    if (restore_out && !stream_active)
+        usbd_audio_open(busid,pro_headset ? SWITCH_USB_HP_STREAM : USB_AUDIO_INTF_STREAM);
+    restore_in = restore_out = false;
+}
 
 static uint8_t USB_NOCACHE_RAM_SECTION iso_mic_tx_buf[USB_AUDIO_MIC_MPS];
 
 /* ---- ISO OUT endpoint callback (ISR context) ---- */
 static void audio_ep_out_handler(uint8_t busid, uint8_t ep, uint32_t nbytes)
 {
-    (void)ep;
-
+    if (ep != audio_out_ep.ep_addr) return;
+    if (pro_headset) nbytes=pro_expand_pcm((int16_t *)iso_rx_buf,nbytes);
     if (nbytes == 0 || !stream_active) {
         if (stream_active) {
-            usbd_ep_start_read(busid, USB_AUDIO_EP_OUT, iso_rx_buf, sizeof(iso_rx_buf));
+            arm_rx(busid);
         }
         return;
     }
@@ -263,7 +294,7 @@ static void audio_ep_out_handler(uint8_t busid, uint8_t ep, uint32_t nbytes)
         }
     }
 
-    usbd_ep_start_read(busid, USB_AUDIO_EP_OUT, iso_rx_buf, sizeof(iso_rx_buf));
+    arm_rx(busid);
 }
 
 /* ---- Mic EP IN: feed next packet from ring buffer ---- */
@@ -290,8 +321,22 @@ static void mic_send_next(uint8_t busid)
 
     int ret = usbd_ep_start_write(busid, USB_AUDIO_MIC_EP_IN,
                                   iso_mic_tx_buf, samples_per_pkt * 2 * sizeof(int16_t));
-    if (ret < 0)
-        LOG_ERR("[AUDIO] mic EP write failed: %d\n", ret);
+    retry_write = ret < 0;
+}
+
+/* A rejected transfer has no completion callback. Retry from the USB task,
+ * never in a busy loop inside the interrupt. */
+void usb_audio_retry(uint8_t busid)
+{
+    static uint32_t last;
+    if (!retry_read && !retry_write) return;
+    uint32_t now=(uint32_t)bflb_mtimer_get_time_us();
+    if ((uint32_t)(now-last)<10000) return;
+    last=now;
+    taskENTER_CRITICAL();
+    if (retry_read && stream_active) arm_rx(busid);
+    if (retry_write && mic_active) mic_send_next(busid);
+    taskEXIT_CRITICAL();
 }
 
 static void audio_mic_ep_in_handler(uint8_t busid, uint8_t ep, uint32_t nbytes)
@@ -305,7 +350,7 @@ static void audio_mic_ep_in_handler(uint8_t busid, uint8_t ep, uint32_t nbytes)
 
 void usbd_audio_open(uint8_t busid, uint8_t intf)
 {
-    if (!pro_mic_only && intf == USB_AUDIO_INTF_STREAM) {
+    if (intf == (pro_headset ? SWITCH_USB_HP_STREAM : USB_AUDIO_INTF_STREAM)) {
         LOG_INF("[AUDIO] Speaker stream opened\n");
         stream_active = true;
         usb_gamepad_audio_stream_changed(true);
@@ -313,9 +358,7 @@ void usbd_audio_open(uint8_t busid, uint8_t intf)
         pcm_write_idx = 0;
         pcm_ready = false;
         state_mgr_set_spk_active(true);
-        int r = usbd_ep_start_read(busid, USB_AUDIO_EP_OUT, iso_rx_buf, sizeof(iso_rx_buf));
-        if (r < 0)
-            LOG_ERR("[AUDIO] initial ep_start_read fail=%d\n", r);
+        arm_rx(busid);
     } else if (intf == USB_AUDIO_INTF_MIC) {
         LOG_INF("[AUDIO] Mic stream opened\n");
         mic_active = true;
@@ -328,14 +371,16 @@ void usbd_audio_open(uint8_t busid, uint8_t intf)
 
 void usbd_audio_close(uint8_t busid, uint8_t intf)
 {
-    if (!pro_mic_only && intf == USB_AUDIO_INTF_STREAM) {
-        usbd_ep_close(busid, USB_AUDIO_EP_OUT);
+    if (intf == (pro_headset ? SWITCH_USB_HP_STREAM : USB_AUDIO_INTF_STREAM)) {
+        restore_out=retry_read=false;
+        usbd_ep_close(busid, audio_out_ep.ep_addr);
         LOG_INF("[AUDIO] Speaker stream closed\n");
         stream_active = false;
         usb_gamepad_audio_stream_changed(false);
         audio_reset_encoder();
         state_mgr_set_spk_active(false);
     } else if (intf == USB_AUDIO_INTF_MIC) {
+        restore_in=retry_write=false;
         usbd_ep_close(busid, USB_AUDIO_MIC_EP_IN);
         LOG_INF("[AUDIO] Mic stream closed\n");
         mic_active = false;
@@ -392,7 +437,7 @@ void usb_audio_early_init(void)
 
 void usb_audio_register(uint8_t busid)
 {
-    pro_mic_only = false;
+    pro_headset = false;
     usb_audio_early_init();
 
     usbd_add_interface(busid, usbd_audio_init_intf(
@@ -419,13 +464,19 @@ void usb_audio_register(uint8_t busid)
 void usb_audio_register_pro_mic(uint8_t busid)
 {
     usb_audio_early_init();
-    pro_mic_only = true;
+    pro_headset = true;
     mic_usb_muted = false;
-    /* Call after Pro HID registration: the AC/AS numbers become 1 and 2. */
+    /* Registered after HID, in descriptor interface order. */
+    entity_table[0].ep = SWITCH_USB_HP_EP;
     usbd_add_interface(busid, usbd_audio_init_intf(busid, &audio_intf_ctrl,
-        0x0100, &entity_table[1], 1));
+        0x0100, entity_table, 2));
     usbd_add_interface(busid, usbd_audio_init_intf(busid, &audio_intf_mic,
-        0x0100, &entity_table[1], 1));
+        0x0100, entity_table, 2));
+    usbd_add_interface(busid, usbd_audio_init_intf(busid, &audio_intf_stream,
+        0x0100, entity_table, 2));
+    audio_out_ep.ep_addr=SWITCH_USB_HP_EP;
+    audio_out_ep.ep_cb=audio_ep_out_handler;
+    usbd_add_endpoint(busid,&audio_out_ep);
     audio_mic_ep.ep_addr = USB_AUDIO_MIC_EP_IN;
     audio_mic_ep.ep_cb = audio_mic_ep_in_handler;
     usbd_add_endpoint(busid, &audio_mic_ep);
@@ -433,7 +484,7 @@ void usb_audio_register_pro_mic(uint8_t busid)
 
 void usb_audio_register_xbox_playback(uint8_t busid)
 {
-    pro_mic_only=false;
+    pro_headset=false;
     usb_audio_early_init();
     usbd_add_interface(busid, usbd_audio_init_intf(busid, &audio_intf_ctrl,
         0x0100, &entity_table[0], 1));
@@ -464,9 +515,12 @@ bool usb_audio_is_active(void)
 
 void usb_audio_stop(void)
 {
+    retry_read = retry_write = false;
+    suspended = restore_in = restore_out = false;
     if (stream_active)
         LOG_INF("[AUDIO] usb_audio_stop\n");
     stream_active = false;
+    audio_last_active_us = 0;
     pcm_write_pos = 0;
     pcm_write_idx = 0;
     pcm_ready = false;

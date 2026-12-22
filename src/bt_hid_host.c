@@ -817,6 +817,11 @@ static void security_changed(struct bt_conn *conn, bt_security_t level,
 
 static void conn_connected(struct bt_conn *conn, uint8_t err)
 {
+    /* The wake advertisement is not a second HID controller. */
+    if (conn->type == BT_CONN_TYPE_LE) {
+        if (!err) bt_conn_disconnect(conn, 0x13);
+        return;
+    }
     LOG_DBG("[BT-CB] conn_connected ENTER conn=%p err=%d state=%d\n",
            conn, err, hid_ctx.state);
 
@@ -904,6 +909,7 @@ static volatile bool switch_pending = false;
 
 static void conn_disconnected(struct bt_conn *conn, uint8_t reason)
 {
+    if (conn->type == BT_CONN_TYPE_LE) return;
     LOG_INF("[BT-CB] conn_disconnected: conn=%p hid_ctx.conn=%p reason=0x%02x "
            "state=%d fallback_retry=%d\n",
            conn, hid_ctx.conn, reason, hid_ctx.state, hid_ctx.fallback_retry);
@@ -2283,4 +2289,18 @@ void bt_hid_host_radio_wake(void)
     bt_br_set_connectable(true);
     bt_br_set_discoverable(true);
     LOG_INF("[BT] Radio wake — page/inquiry scan re-enabled\n");
+}
+
+/* Only used during a bounded Pro2 wake attempt. Keep the Classic HID link. */
+int bt_ns2_advertise(const uint8_t *manufacturer)
+{
+    if (!manufacturer) return bt_le_adv_stop();
+    const uint8_t flags = 6;
+    const struct bt_data ad[] = {
+        BT_DATA(0x01, &flags, 1),
+        BT_DATA(0xff, manufacturer, 26)
+    };
+    return bt_le_adv_start(BT_LE_ADV_PARAM(BT_LE_ADV_OPT_CONNECTABLE |
+        BT_LE_ADV_OPT_ONE_TIME | BT_LE_ADV_OPT_USE_IDENTITY, 0x20, 0x30),
+        ad, 2, NULL, 0);
 }

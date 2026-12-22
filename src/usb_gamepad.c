@@ -25,6 +25,9 @@
 #include "switch_usb.h"
 #include "xbox.h"
 #include "pro2.h"
+#include "ns2_bridge.h"
+#include "usb_wake.h"
+static struct ns2_slots hd2;
 #include "switch_test.h"
 #include "firmware_update.h"
 #include "host_trace.h"
@@ -112,7 +115,7 @@ void usb_gamepad_on_bt_disconnect(void)
     if (!current_switch_mode && !current_pro2_mode) return;
     taskENTER_CRITICAL();
     switch_pro_disconnect(&pro);
-    if(current_pro2_mode)pro2_disconnect(&pro2);
+    if(current_pro2_mode) { pro2_disconnect(&pro2); hd2=(struct ns2_slots){0}; }
     taskEXIT_CRITICAL();
 }
 void usb_gamepad_switch_render(uint32_t ms, float gain, int8_t *stereo, unsigned frames)
@@ -120,10 +123,18 @@ void usb_gamepad_switch_render(uint32_t ms, float gain, int8_t *stereo, unsigned
     static float phases[2][2];
     struct switch_pro snapshot;
     taskENTER_CRITICAL();
+    struct ns2_frame frame = ns2_next(&hd2,ms);
+    bool pro2_enabled = current_pro2_mode && (pro2.features & 0x20);
     snapshot = pro;
-    if(switch_test_active(&local_test,ms)) { snapshot=local_test.player;snapshot.rumble_ms=ms; }
-    if (!usb_configured || pro_reset_pending) snapshot.vibration = false;
+    bool testing=switch_test_active(&local_test,ms);
+    if(testing) { snapshot=local_test.player;snapshot.rumble_ms=ms; }
+    bool ready = usb_configured && !pro_reset_pending;
     taskEXIT_CRITICAL();
+    if (current_pro2_mode && !testing) {
+        if (pro2_enabled && frame.valid) ns2_decode(&snapshot, &frame);
+        else snapshot.vibration = false;
+    }
+    if (!ready) snapshot.vibration = false;
     for (unsigned c=0;c<2;c++) memcpy(snapshot.motor[c].phase, phases[c], sizeof(phases[c]));
     switch_pro_render(&snapshot, ms, gain, stereo, frames);
     for (unsigned c=0;c<2;c++) memcpy(phases[c], snapshot.motor[c].phase, sizeof(phases[c]));
@@ -806,10 +817,11 @@ static bool kbd_registered = false;
 static usb_gamepad_output_cb_t output_callback = NULL;
 static void pro2_receive_rumble_isr(const uint8_t *data,uint32_t len)
 {
-    uint8_t ds[48];++pro_output_count;
-    if(pro2_rumble(&pro2,data,len,ds)) {
-        ++host_rumble_packets;host_rumble_ms=(uint32_t)(bflb_mtimer_get_time_us()/1000);
-        if(output_callback) output_callback(ds,sizeof(ds));
+    ++pro_output_count;
+    uint32_t ms=(uint32_t)(bflb_mtimer_get_time_us()/1000);
+    if ((pro2.features & 0x20) && ns2_push(&hd2,data,len,ms)) {
+        ++host_rumble_packets;
+        host_rumble_ms=ms;
     }
 }
 static void xbox_receive_isr(const uint8_t *data, uint32_t len)
@@ -944,7 +956,7 @@ static void usbd_event_handler(uint8_t busid, uint8_t event)
         first_usb_send_logged = false;
         if (current_switch_mode || current_pro2_mode) {
             ++pro_generation;
-            pro_reset_pending = true;
+            hd2=(struct ns2_slots){0};pro_reset_pending = true;
             pro_reply_head = pro_reply_tail = 0;
             pro2_bulk_busy=false;pro2_reply_len=pro2_reply_offset=0;
             memset(&pro2_rx,0,sizeof(pro2_rx));
@@ -959,14 +971,13 @@ static void usbd_event_handler(uint8_t busid, uint8_t event)
         LOG_INF("[USB-EVT] RESET — host detected device, bus reset sent\n");
         break;
     case USBD_EVENT_SUSPEND:
+        hd2=(struct ns2_slots){0};
         local_test.pattern=0;local_test_pending=false;++local_test_epoch;
         xbox_stop_rumble_isr();
         usb_configured = false;
         ep_in_busy = false;
         kbd_ep_busy = false;
-        usb_audio_stop();
-        usb_audio_mic_stop();
-        audio_set_mic_active(false);
+        usb_audio_suspend();
         LOG_INF("[USB-EVT] SUSPEND\n");
         if (hook_suspend)
             hook_suspend();
@@ -975,6 +986,7 @@ static void usbd_event_handler(uint8_t busid, uint8_t event)
         usb_configured = true;
         ep_in_busy = false;
         kbd_ep_busy = false;
+        usb_audio_resume(busid);
         LOG_INF("[USB-EVT] RESUME\n");
         if (hook_resume)
             hook_resume();
@@ -983,6 +995,10 @@ static void usbd_event_handler(uint8_t busid, uint8_t event)
         LOG_INF("[USB-EVT] CONNECTED (VBUS detected)\n");
         break;
     case USBD_EVENT_DISCONNECTED:
+        usb_audio_stop();
+        usb_audio_mic_stop();
+        audio_set_mic_active(false);
+        hd2=(struct ns2_slots){0};
         local_test.pattern=0;local_test_pending=false;++local_test_epoch;
         xbox_stop_rumble_isr();
         usb_configured = false;
@@ -1021,6 +1037,7 @@ void usb_gamepad_process_deferred(void)
 {
     if(firmware_update_process()) { usb_gamepad_reboot();return; }
     if(firmware_update_busy())return;
+    if (usb_configured) usb_audio_retry(0);
     if((current_switch_mode || current_pro2_mode) && usb_configured && host_trace.bytes[3] &&
        host_trace_due(&host_trace,(uint32_t)(bflb_mtimer_get_time_us()/1000))) {
         uint8_t snapshot[HOST_TRACE_SIZE];
@@ -1046,6 +1063,8 @@ void usb_gamepad_process_deferred(void)
         struct switch_test candidate;
         uint32_t now=(uint32_t)(bflb_mtimer_get_time_us()/1000);
         if(switch_test_begin(&candidate,pattern,duration,now)) {
+            if (current_pro2_mode)
+                ns2_test_tone(&candidate.player,pattern,now);
             taskENTER_CRITICAL();
             if(generation==local_test_epoch && usb_configured &&
                bt_hid_host_get_state()==BT_HID_STATE_CONNECTED) local_test=candidate;
@@ -1063,6 +1082,8 @@ void usb_gamepad_process_deferred(void)
             if(item.generation==pro_generation) {
                 pro2_reply_offset=0;
                 pro2_reply_len=pro2_command(&pro2,item.bytes,item.len,pro2_bulk_reply);
+                if (!(pro2.features & 0x20)) hd2=(struct ns2_slots){0};
+                if (pro2_reply_len) usb_wake_learn(item.bytes,item.len);
                 if(pro2.calibration_dirty) {
                     memcpy(pro2_user_calibration,pro2.user_calibration,PRO2_USER_CAL_SIZE);
                     pro2.calibration_dirty=false;pro2_cal_save_pending=true;
@@ -1429,6 +1450,7 @@ int usb_gamepad_send_raw_input(const uint8_t *payload)
     return 0;
 }
 
+bool usb_gamepad_configured(void) { return usb_configured; }
 bool usb_gamepad_is_ready(void)
 {
     return usb_configured && !ep_in_busy;
@@ -1625,10 +1647,10 @@ void usbd_hid_get_report(uint8_t busid, uint8_t intf, uint8_t report_id,
             *len  = 1 + cfg_len;
             LOG_INF("[USB] GET_REPORT(0xF7) → config %u bytes\n", cfg_len);
         } else if (report_id == 0xF8) {
-            uint16_t ver_len = strlen(FIRMWARE_VERSION " Pro-dev1 r18");
+            uint16_t ver_len = strlen(FIRMWARE_VERSION " Pro-dev1 r18 NS2HD-A1");
             if (ver_len > FEATURE_DATA_MAX)
                 ver_len = FEATURE_DATA_MAX;
-            memcpy(feature_resp_buf + 1, FIRMWARE_VERSION " Pro-dev1 r18", ver_len);
+            memcpy(feature_resp_buf + 1, FIRMWARE_VERSION " Pro-dev1 r18 NS2HD-A1", ver_len);
             *data = feature_resp_buf;
             *len  = 1 + ver_len;
             LOG_INF("[USB] GET_REPORT(0xF8) → firmware version\n");
@@ -1813,7 +1835,7 @@ void usbd_hid_set_report(uint8_t busid, uint8_t intf, uint8_t report_id,
         } else if(cmd==0x10 && payload_len>=4) {
             unsigned pattern=payload[1],duration=payload[2]|(unsigned)payload[3]<<8;
             if(pattern==0) { local_test.pattern=0;local_test_pending=false;++local_test_epoch; }
-            else if(current_switch_mode && pattern<=3 && duration>=100 && duration<=1000 &&
+            else if((current_switch_mode || current_pro2_mode) && pattern<=3 && duration>=100 && duration<=1000 &&
                     bt_hid_host_get_state()==BT_HID_STATE_CONNECTED) {
                 local_test_pattern=(uint8_t)pattern;local_test_duration=(uint16_t)duration;
                 local_test_generation=++local_test_epoch;local_test_pending=true;++local_test_requests;

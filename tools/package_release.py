@@ -64,12 +64,18 @@ def main():
     if version_info['firmware_revision'] != revision or version_info['version'] != json.loads((ROOT / 'package.json').read_text(encoding='utf-8'))['version']:
         raise SystemExit('UI and firmware source versions must agree before packaging.')
     image = (ROOT / 'firmware/lctech616/ds5dongle-lctech616.bin').read_bytes()
-    if not re.search(rb'LCT616-DS5 \d+\.\d+ Pro-dev1 ' + revision.encode('ascii') + rb'\x00', image):
+    marker = revision
+    if args.local_preview and b'Pro-dev1 r18 NS2HD' in image:
+        common['NS2HD_CN.md'] = (ROOT / 'docs/NS2HD_CN.md').read_bytes()
+        marker += ' NS2HD-A1' if b'Pro-dev1 r18 NS2HD-A1' in image else ' NS2HD'
+    if not re.search(rb'LCT616-DS5 \d+\.\d+ Pro-dev1 ' + marker.encode('ascii') + rb'\x00', image):
         raise SystemExit('Built firmware does not match the current LCTech FS revision. Rebuild before packaging.')
     manifest = {'version': args.version, 'firmware_revision': revision, 'source_commit': commit, 'hardware_verified': False,
                 'update_protocol': 1,
                 'tool_version': version_info['version'],
                 'local_preview': args.local_preview, 'uncommitted_source_snapshot': dirty}
+    if marker != revision:
+        manifest['build'] = marker.split()[1]
     firmware = dict(common)
     firmware['README.txt'] = ('LCTech BL616 / USB Full-Speed only. Experimental, NOT hardware verified.\n'
                             'Use the included boot2, partition and firmware with the upstream flashing guide.\n'

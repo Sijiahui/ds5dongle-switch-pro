@@ -28,6 +28,7 @@ typedef void (*usb_gamepad_output_cb_t)(const uint8_t *data, uint16_t len);
 int usb_gamepad_init(usb_gamepad_output_cb_t output_cb);
 
 int usb_gamepad_send_raw_input(const uint8_t *payload);
+bool usb_gamepad_configured(void);
 bool usb_gamepad_is_ready(void);
 bool usb_gamepad_switch_mode(void);
 bool usb_gamepad_xbox_mode(void);

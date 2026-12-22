@@ -343,6 +343,7 @@ static void on_hid_input(const uint8_t *data, uint16_t len)
     }
 }
 
+static volatile bool lost_link;
 static void on_hid_state(enum bt_hid_host_state state)
 {
     switch (state) {
@@ -352,6 +353,8 @@ static void on_hid_state(enum bt_hid_host_state state)
         stealth_primer_countdown = 0;
         primer_resend_us = 0;
         bool was_connected = ds5_connected;
+        if (was_connected && !usb_wake_host_suspended() && !bt_hid_host_is_switching())
+            lost_link = bt_hid_host_last_disconnect_reason()==0x08;
         if (was_connected) {
             uint64_t since_out = bflb_mtimer_get_time_us() - out_isr_ts_us;
             game_was_active_at_disconnect = (out_isr_ts_us != 0) &&
@@ -451,8 +454,9 @@ static void on_hid_state(enum bt_hid_host_state state)
 
         handshake_start_us = 0;
 
+        lost_link = false;
         if (ever_connected) {
-            if (usb_deferred_disc_us) {
+            if (usb_deferred_disc_us || usb_wake_host_suspended()) {
                 usb_deferred_disc_us = 0;
                 LOG_INF("[MAIN] Deferred disconnect cancelled — USB stayed connected\n");
                 send_led_primer();
@@ -761,7 +765,7 @@ static void bt_task(void *arg)
 
         /* Deferred USB soft-disconnect: if BT disconnected and no reconnection
          * within the timeout, pull USB so Windows removes the phantom device. */
-        if (usb_deferred_disc_us && !ds5_connected &&
+        if (usb_deferred_disc_us && !ds5_connected && !usb_wake_host_suspended() &&
             (bflb_mtimer_get_time_us() - usb_deferred_disc_us) > USB_DEFERRED_DISC_US) {
             usb_deferred_disc_us = 0;
             usb_soft_disconnect();
@@ -773,6 +777,9 @@ static void bt_task(void *arg)
             continue;
         }
 
+        bool timeout = lost_link;
+        if (timeout) lost_link = false;
+        bond_reconnect_event(&reconnect,usb_wake_take_reconnect(),timeout);
         if (bond_reconnect_due(&reconnect,
                 (uint32_t)(bflb_mtimer_get_time_us() / 1000), ds5_connected,
                 bt_hid_host_get_bonded_count() > 0 &&

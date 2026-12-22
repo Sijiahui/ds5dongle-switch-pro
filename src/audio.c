@@ -280,7 +280,7 @@ static bool haptic_channel_silent(const int16_t *in, uint32_t in_samples)
 /* ---- Build and send BT report 0x39 (547 bytes, double-frame) ---- */
 #define AUDIO_SEND_FAIL_MAX  50   /* ~1s @ 21ms/frame → force disconnect */
 
-static int send_audio_report(void)
+static int send_audio_report(bool playback)
 {
     static uint8_t pkt[DS5_BT_AUDIO_REPORT_SIZE];
     memset(pkt, 0, sizeof(pkt));
@@ -309,7 +309,8 @@ static int send_audio_report(void)
     memcpy(pkt + 12 + HAPTIC_BUF_SIZE, haptic_slots[1], HAPTIC_BUF_SIZE);
 
     /* Speaker Opus (tag 0xD3/0xD6, 2x 200-byte blocks) */
-    bool speaker_enabled = !usb_gamepad_switch_mode() && !usb_gamepad_pro2_mode() && !config_get()->disable_speaker;
+    bool speaker_enabled = playback && !config_get()->disable_speaker &&
+        (usb_gamepad_current_mode()!=4 || plug_headset);
     if (speaker_enabled) {
         pkt[140] = plug_headset ? DS5_AUDIO_TAG_HEADSET : DS5_AUDIO_TAG_SPEAKER;
         pkt[141] = OPUS_OUT_SIZE;
@@ -504,13 +505,12 @@ void audio_task(void *arg)
             mic_status_pending = false;
             send_mic_status();
         }
-        if (usb_gamepad_pro2_mode()) {
-            vTaskDelay(pdMS_TO_TICKS(10));
-            continue;
-        }
-        if (usb_gamepad_switch_mode()) {
+        bool headset = usb_gamepad_current_mode()==4;
+        bool pcm = headset && usb_audio_stream_open() && xSemaphoreTake(sem,0)==pdTRUE &&
+                   usb_audio_read(pcm_block);
+        if (!pcm && (usb_gamepad_switch_mode() || usb_gamepad_pro2_mode())) {
             uint64_t now = bflb_mtimer_get_time_us();
-            if (bt_hid_host_get_state() != BT_HID_STATE_CONNECTED) {
+            if (!usb_gamepad_configured() || bt_hid_host_get_state() != BT_HID_STATE_CONNECTED) {
                 pro_send_failures=0;pro_next_us=0;
             } else if (now >= pro_next_us) {
                 /* 64 stereo samples at 3kHz = 21 1/3ms per BT packet.
@@ -518,7 +518,7 @@ void audio_task(void *arg)
                 for (unsigned slot = 0; slot < 2; ++slot)
                     usb_gamepad_switch_render((uint32_t)(now / 1000),
                         config_get()->haptics_gain, haptic_slots[slot], 32);
-                int result=send_audio_report();
+                int result=send_audio_report(false);
                 uint32_t retry=pro_audio_retry_delay_us(&pro_send_failures,result);
                 if(result && pro_send_failures==3)
                     LOG_WRN("[AUDIO] Pro TX congestion; backing off without disconnecting input\n");
@@ -528,14 +528,14 @@ void audio_task(void *arg)
             vTaskDelay(pdMS_TO_TICKS(1));
             continue;
         }
-        if (xSemaphoreTake(sem, pdMS_TO_TICKS(25)) == pdTRUE) {
+        if (pcm || xSemaphoreTake(sem, pdMS_TO_TICKS(25)) == pdTRUE) {
             bool a_active = usb_audio_is_active();
-            bool a_read   = a_active ? usb_audio_read(pcm_block) : false;
+            bool a_read = pcm || (a_active && usb_audio_read(pcm_block));
             bool a_bt     = bt_hid_host_get_state() == BT_HID_STATE_CONNECTED;
 
             if (a_active && a_read && a_bt)
             {
-                bool speaker_on = !config_get()->disable_speaker;
+                bool speaker_on = !config_get()->disable_speaker && (!headset || plug_headset);
                 int target_channels = plug_headset ? 2 : 1;
 
                 if (target_channels != encoder_force_channels) {
@@ -557,7 +557,10 @@ void audio_task(void *arg)
                     const int16_t *slot_pcm =
                         &pcm_block[base * USB_AUDIO_CHANNELS];
 
-                    if (ah_mode == 2) {
+                    if (headset) {
+                        usb_gamepad_switch_render((uint32_t)(bflb_mtimer_get_time_us()/1000),
+                            config_get()->haptics_gain,haptic_slots[slot],32);
+                    } else if (ah_mode == 2) {
                         audio_to_haptic(slot_pcm, haptic_slots[slot], HALF_ACCUM);
                     } else if (ah_mode == 1 &&
                                haptic_channel_silent(slot_pcm, HALF_ACCUM)) {
@@ -590,7 +593,14 @@ void audio_task(void *arg)
                     }
                 }
 
-                if (send_audio_report() != 0) {
+                if (headset) {
+                    if (!usb_gamepad_configured() || !usb_audio_stream_open()) continue;
+                    uint64_t now=bflb_mtimer_get_time_us();
+                    if (pro_send_failures && now<pro_next_us) continue;
+                    int result=send_audio_report(true);
+                    pro_next_us=now+(result ? pro_audio_retry_delay_us(&pro_send_failures,result) : 30000);
+                    if (!result) pro_send_failures=0;
+                } else if (send_audio_report(true) != 0) {
                     send_fail_streak++;
                     if (send_fail_streak >= AUDIO_SEND_FAIL_MAX) {
                         LOG_ERR("[AUDIO] %u consecutive send failures, "

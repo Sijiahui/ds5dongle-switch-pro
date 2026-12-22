@@ -20,7 +20,7 @@ export const fields = [
  ['enable_usb_sn','启用 USB 序列号',13,0,1,1,'bool'],
  ['ps_shortcut_enabled','PS 键电脑快捷键（DS 模式）',14,0,1,1,'bool'],
  ['disable_mic','禁用麦克风',15,0,1,1,'bool'],['disable_speaker','禁用扬声器',16,0,1,1,'bool'],
- ['enable_wake','USB 远程唤醒（DS 模式）',17,0,1,1,'bool'],
+ ['enable_wake','唤醒（DS：USB 远程唤醒，Pro2：NS2 蓝牙唤醒）',17,0,1,1,'bool'],
  ['trigger_reduce','自适应扳机功率降低',18,0,10],['lock_volume','锁定音量',19,0,1,1,'bool'],
  ['usb_stealth','蓝牙连接前隐藏 USB',21,0,1,1,'bool'],
  ['tp_mode','触摸板模式（DS 模式）',25,0,4,1,['关闭','方向键','左鼠标 / 右方向','左方向 / 右鼠标','分区']],

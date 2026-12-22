@@ -41,6 +41,17 @@ int main(void)
     assert(!bond_reconnect_due(&s, 1500, true, false));
     assert(!bond_reconnect_due(&s, 5000, true, true));
     assert(s.attempts == 0);
+    for (unsigned i=0; i<10000; ++i) {
+        bond_reconnect_event(&s,false,false);
+        assert(s.complete);
+        bond_reconnect_event(&s,i%2==0,i%2!=0);
+        assert(!s.complete && !s.attempts);
+        assert(!bond_reconnect_due(&s,0,false,true));
+        assert(bond_reconnect_due(&s,2000,false,true));
+        bond_reconnect_event(&s,false,true);
+        assert(s.attempts==1);
+        assert(!bond_reconnect_due(&s,3000,true,false));
+    }
     puts("Bond reconnect: grace, bounded backoff, eligibility, recovery and clock wrap passed.");
     return 0;
 }

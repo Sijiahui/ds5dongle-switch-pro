@@ -10,6 +10,13 @@ struct bond_reconnect {
     uint8_t attempts;
     bool waiting, complete;
 };
+/* Only a timeout of a previously working link starts a new episode.
+ * Failures during paging must not reset the three-attempt limit. */
+static inline void bond_reconnect_event(struct bond_reconnect *s, bool resumed,
+                                        bool timeout)
+{
+    if (resumed || (timeout && s->complete)) *s=(struct bond_reconnect){0};
+}
 static inline bool bond_reconnect_due(struct bond_reconnect *s, uint32_t now,
                                       bool connected, bool can_page)
 {

@@ -4,10 +4,12 @@
 #include <stdint.h>
 #include <stdbool.h>
 
+void usb_wake_learn(const uint8_t *p, unsigned len);
 void usb_wake_init(void);
 void usb_wake_on_suspend(void);
 void usb_wake_on_resume(void);
 void usb_wake_on_configured(void);
+bool usb_wake_take_reconnect(void);
 void usb_wake_on_bt_connect(void);
 void usb_wake_on_bt_disconnect(void);
 bool usb_wake_host_suspended(void);

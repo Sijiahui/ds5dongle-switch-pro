@@ -65,6 +65,9 @@ bool usb_audio_read(int16_t *out);
  * Called on USB RESET to avoid stale flags suppressing 0x31 output.
  */
 void usb_audio_stop(void);
+void usb_audio_suspend(void);
+void usb_audio_retry(uint8_t busid);
+void usb_audio_resume(uint8_t busid);
 
 /**
  * Semaphore handle for audio task synchronization.

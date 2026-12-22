@@ -29,7 +29,7 @@ static void descriptor_tests(void){
  assert(bits[0x3f]==88&&bits[0x30]==504&&feature[0xf7]==504&&feature[0xfb]==1016);
  for(unsigned mic=0;mic<2;mic++)for(unsigned high=0;high<2;high++)for(unsigned other=0;other<2;other++){
    uint16_t len;const uint8_t *p=switch_usb_config_descriptor(mic!=0,high!=0,other!=0,&len);
-   assert((p[2]|p[3]<<8)==len&&p[1]==(other?7:2)&&p[4]==(mic?3:1));
+   assert((p[2]|p[3]<<8)==len&&p[1]==(other?7:2)&&p[4]==(mic?4:1));
    unsigned epmask=0,interfaces=0,eps=0;
    for(unsigned i=9;i<len;i+=p[i]){
      assert(p[i]>=2&&i+p[i]<=len);
@@ -39,11 +39,11 @@ static void descriptor_tests(void){
        unsigned ep=p[i+2],index=ep&15;
        /* Critical BL616 regression: IN and OUT cannot share a FIFO index. */
        assert(!(epmask&(1u<<index)));epmask|=1u<<index;eps++;
-       assert(p[i+6]==(ep==SWITCH_USB_MIC_EP?(high?4:1):(high?7:8)));
+       assert(p[i+6]==((ep==SWITCH_USB_MIC_EP||ep==SWITCH_USB_HP_EP)?(high?4:1):(high?7:8)));
      }
    }
-   assert(interfaces==(mic?3u:1u)&&eps==(mic?3u:2u));
-   assert(epmask==((1u<<4)|(1u<<1)|(mic?(1u<<2):0)));
+   assert(interfaces==(mic?4u:1u)&&eps==(mic?4u:2u));
+   assert(epmask==((1u<<4)|(1u<<1)|(mic?((1u<<2)|(1u<<3)):0)));
  }
 }
 static void motion_tests(void){

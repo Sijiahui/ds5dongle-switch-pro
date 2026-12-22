@@ -56,6 +56,8 @@ test('lost USB acknowledgement retransmits identical offset without duplicating 
 test('historical firmware transport is independent from the target updater capability',async()=>{
   assert.equal(firmwareDowngrade({tag:'v0.1.0-alpha.1',revision:'r0'},'LCT616-DS5 3.18 Pro-dev1 r0 u1-a2'),true);
   assert.equal(firmwareDowngrade({tag:'v0.1.0-alpha.2',revision:'r0'},'LCT616-DS5 3.18 Pro-dev1 r0 u1-a1'),false);
+  assert.equal(firmwareSupportsUpdate('LCT616-DS5 3.18 Pro-dev1 r18 NS2HD'),true);
+  assert.equal(firmwareSupportsUpdate('LCT616-DS5 3.18 Pro-dev1 r18 NS2HD-A1'),true);
   assert.equal(firmwareSupportsUpdate('LCT616-DS5 3.18 Pro-dev1 r0 u1-a1'),true);
   assert.equal(firmwareSupportsUpdate('LCT616-DS5 3.18H Pro-dev1 r15 u1-a15'),false);
   const f=fixture();await uploadFirmware(f.device,f.image,{...f.meta,update_protocol:0,transfer_protocol:1});

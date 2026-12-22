@@ -1,4 +1,5 @@
 #include "usb_wake.h"
+#include "ns2_bridge.h"
 #include "usb_gamepad.h"
 #include "bt_hid_host.h"
 #include "config.h"
@@ -40,6 +41,58 @@ static volatile bool     poweroff_sent    = false;
 static uint8_t prev_b7 = 0x08;
 static uint8_t prev_b8 = 0x00;
 static uint8_t prev_b9 = 0x00;
+
+extern int bt_settings_get_bin(const char *, uint8_t *, size_t, size_t *);
+extern int bt_settings_set_bin(const char *, const uint8_t *, size_t);
+static uint8_t target[6];
+static bool learned, dirty, advertising;
+static volatile bool wake_pending;
+static volatile bool pad_present, resume_pad, reconnect_pending;
+bool usb_wake_take_reconnect(void)
+{
+    if (!reconnect_pending || host_suspended) return false;
+    reconnect_pending = false;
+    return !pad_present;
+}
+static uint64_t stop_at, retry_at, save_at, stop_retry_at;
+
+/* Called by USB task under its command lock. No flash or HCI here. */
+void usb_wake_learn(const uint8_t *p, unsigned len)
+{
+    if (config_wake_enabled() && ns2_learn(target,p,len)) learned = dirty = true;
+}
+
+static void console_task(uint64_t now)
+{
+    bool enabled = usb_gamepad_pro2_mode() && config_wake_enabled();
+    if (enabled && !learned) {
+        size_t actual = 0;
+        if (bt_settings_get_bin("ns2_addr",target,6,&actual) || actual != 6)
+            memset(target,0,6);
+        learned = true;
+    }
+    if (dirty && now >= save_at) {
+        dirty = bt_settings_set_bin("ns2_addr",target,6) != 0;
+        save_at = now + 5000000;
+    }
+    bool asleep = enabled && !usb_gamepad_configured();
+    if (advertising && now >= stop_retry_at && (!asleep || now >= stop_at)) {
+        int err = bt_ns2_advertise(NULL);
+        advertising = err != 0;
+        stop_retry_at = now + 100000;
+        LOG_INF("[NS2] wake stop %d\n",err);
+    }
+    if (!wake_pending) return;
+    wake_pending = false;
+    if (!asleep || advertising || now < retry_at || !ns2_valid_address(target)) return;
+    static uint8_t manufacturer[26];
+    ns2_manufacturer(manufacturer,target);
+    int err = bt_ns2_advertise(manufacturer);
+    advertising = !err;
+    stop_at = now + 3000000;
+    retry_at = now + (err ? 500000 : 4000000);
+    LOG_INF("[NS2] wake start %d\n",err);
+}
 
 static uint64_t now_us(void)
 {
@@ -89,6 +142,9 @@ void usb_wake_init(void)
 
 void usb_wake_on_suspend(void)
 {
+    if (host_suspended) return;
+    resume_pad = pad_present;
+    reconnect_pending = false;
     host_suspended = true;
     host_resumed = false;
     suspend_at_us = now_us();
@@ -107,8 +163,9 @@ static volatile bool radio_wake_pending = false;
 
 void usb_wake_on_resume(void)
 {
-    if (poweroff_sent)
-        radio_wake_pending = true;
+    if (host_suspended && resume_pad && !pad_present) reconnect_pending = true;
+    resume_pad = false;
+    if (poweroff_sent && !pad_present) radio_wake_pending = true;
     host_suspended = false;
     host_resumed = true;
     suspend_at_us = 0;
@@ -118,8 +175,9 @@ void usb_wake_on_resume(void)
 
 void usb_wake_on_configured(void)
 {
-    if (poweroff_sent)
-        radio_wake_pending = true;
+    if (host_suspended && resume_pad && !pad_present) reconnect_pending = true;
+    resume_pad = false;
+    if (poweroff_sent && !pad_present) radio_wake_pending = true;
     host_suspended = false;
     host_resumed = true;
     suspend_at_us = 0;
@@ -139,6 +197,12 @@ bool usb_wake_radio_wake_pending(void)
 
 void usb_wake_on_bt_connect(void)
 {
+    pad_present = true;
+    reconnect_pending = false;
+    if (usb_gamepad_pro2_mode()) {
+        if (!usb_gamepad_configured()) wake_pending = true;
+        return;
+    }
     bool should_wake = host_suspended &&
         (state == WAKE_IDLE || state == WAKE_DONE ||
          state == WAKE_PENDING_PRESS);
@@ -149,6 +213,9 @@ void usb_wake_on_bt_connect(void)
 
 void usb_wake_on_bt_disconnect(void)
 {
+    if (pad_present && host_suspended && !poweroff_sent &&
+        bt_hid_host_last_disconnect_reason()==0x13) resume_pad=false;
+    pad_present = false;
     state = WAKE_IDLE;
     prev_b7 = 0x08;
     prev_b8 = 0x00;
@@ -169,6 +236,12 @@ void usb_wake_on_bt_input(const uint8_t *payload, uint16_t len)
     uint8_t b8 = payload[8];
     uint8_t b9 = payload[9];
 
+    if (usb_gamepad_pro2_mode()) {
+        if ((b9 & 1) && !(prev_b9 & 1) && !usb_gamepad_configured())
+            wake_pending = true;
+        prev_b9 = b9;
+        return;
+    }
     bool changed = (b7 != prev_b7) || (b8 != prev_b8) || (b9 != prev_b9);
     bool armable = (state == WAKE_IDLE || state == WAKE_DONE ||
                     state == WAKE_PENDING_PRESS);
@@ -183,6 +256,10 @@ void usb_wake_on_bt_input(const uint8_t *payload, uint16_t len)
 void usb_wake_task(void)
 {
     const uint64_t now = now_us();
+    console_task(now);
+    /* Keep page scan alive: the controller may reconnect while USB sleeps. */
+    bool listen = usb_gamepad_pro2_mode() && config_wake_enabled();
+    if (listen && (advertising || wake_pending)) suspend_at_us = now;
 
     /*
      * Controller power-off after sustained suspend (battery-save).
@@ -194,10 +271,10 @@ void usb_wake_task(void)
      */
     if (suspend_at_us != 0 && host_suspended && !poweroff_sent &&
         now - suspend_at_us >= WAKE_POWEROFF_DEBOUNCE_US) {
-        bt_power_off_controller();
-        bt_hid_host_radio_idle();
         poweroff_sent = true;
-        LOG_INF("[WAKE] Suspend debounce elapsed -> controller power off + radio idle\n");
+        if (pad_present) bt_power_off_controller();
+        if (!listen && host_suspended) bt_hid_host_radio_idle();
+        if (!host_suspended) radio_wake_pending = true;
     }
 
     switch (state) {

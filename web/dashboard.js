@@ -67,13 +67,14 @@ function mustReconnect(next){
 function updateSummary(){
   const mode=Number($('controller_mode').value);
   document.querySelectorAll('[data-mode]').forEach(b=>b.classList.toggle('selected',Number(b.dataset.mode)===mode||(Number(b.dataset.mode)===2&&mode<=2)));
-  $('mode-note').textContent=mode===6?'独立 Switch 2 Pro 实验协议：输入、体感及 SDL 基础震动转换；静音键映射 C。无耳麦音频，完整 HD Rumble 2 和 Switch 2 主机均未验证。':mode===5?'电脑 XInput + 四通道 USB 音频：前两通道声音，后两通道触觉；普通音频可在音频页转为触觉。音频播放优先于双马达震动，无麦克风。':mode===4?'增加独立 USB 麦克风接口。先在电脑选择此输入设备测试，Switch 2 的复合设备兼容性待实测。':mode===3?'一代 Switch Pro 协议。主机开启有线通信；浏览器普通手柄输入使用标准 0x3F，模拟器可切为完整报告。':'保留 DualSense 原生音频、麦克风、自适应扳机和键鼠功能。';
+  $('mode-note').textContent=mode===6?'独立 Switch 2 Pro 实验协议：输入、体感及 SDL 基础震动转换；静音键映射 C。无耳麦音频，完整 HD Rumble 2 和 Switch 2 主机均未验证。':mode===5?'电脑 XInput + 四通道 USB 音频：前两通道声音，后两通道触觉；普通音频可在音频页转为触觉。音频播放优先于双马达震动，无麦克风。':mode===4&&firmware.includes('NS2HD-A1')?'USB 耳麦实验模式。插入手柄耳机后输出立体声，支持麦克风输入。主机兼容性待实测。':mode===4?'增加独立 USB 麦克风接口。先在电脑选择此输入设备测试，Switch 2 的复合设备兼容性待实测。':mode===3?'一代 Switch Pro 协议。主机开启有线通信；浏览器普通手柄输入使用标准 0x3F，模拟器可切为完整报告。':'保留 DualSense 原生音频、麦克风、自适应扳机和键鼠功能。';
   if(mode===5&&diagnostic?.extended&&!(diagnostic.capabilities&16))$('mode-note').textContent='当前固件仅提供基础 XInput；四通道音频与音频触觉需要刷入 r5 或更新固件。';
   if(mode===6){
     const revision=Number(firmware.match(/Pro-dev1 r(\d+)/)?.[1]||0);
     $('mode-note').textContent=diagnostic&&!(diagnostic.capabilities&32)?'此接收器固件没有 Pro2 功能，不能保存该模式。请核对连接诊断中的固件版本，网页更新不会升级固件。':
       revision&&revision<8?'当前固件的 Pro2 主要面向电脑，缺少 NS2 主机身份与配对握手。主机测试需 r8 或更新固件；本接收器尚未通过 NS2 验收。':
       revision&&revision<10?'当前 Pro2 固件缺少本轮主机 0x09 体感、Edge GL/GR、玩家灯和校准保存扩展，请刷入 r10 后复测；无耳麦音频与完整 HD Rumble 2。':
+      firmware.includes(' NS2HD')?'NS2HD 实验版支持双频单帧震动，可在诊断中试振。开启唤醒后，先接已开机的 NS2 底座完成注册。休眠时按 PS 尝试唤醒，底座需持续供电。':
       'Pro2 实验：r10 新增主机 0x09 体感转换、Edge GL/GR、玩家灯与用户校准保存；电脑 0x05 保留。无耳麦音频与完整 HD Rumble 2，新功能待本接收器主机实测。';
   }
   if(!original){$('apply-summary').textContent=pendingMode!==null?'正在重新连接设备':'等待连接设备';$('apply-detail').textContent=pendingMode!==null?'需要时点击右上角授权新模式接收器':'配置由接收器保存到闪存';$('save-indicator').className='save-indicator';return;}
@@ -110,9 +111,12 @@ async function receive(id){return featurePayload(await device.receiveFeatureRepo
 async function send(id,bytes){const size=id===0xfb?127:63;if(bytes.length>size)throw Error('报告过长');const packet=new Uint8Array(size);packet.set(bytes);await device.sendFeatureReport(id,packet);}
 function clearReadState(){original=null;remap=null;diagnostic=null;motionDiagnostic=null;resetLiveStatus();resetMotion();$('mapping').replaceChildren();$('map-empty').hidden=false;}
 
+function canTestHaptics(){
+  return [3,4].includes(activeMode()) || (activeMode()===6 && firmware.includes(' NS2HD'));
+}
 function enableHapticControls(){
   const ready=!!device?.opened&&!!original&&!busy&&!!(diagnostic?.capabilities&64);
-  const playable=ready&&[3,4].includes(activeMode())&&diagnostic?.connected&&motionDiagnostic?.connected&&motionDiagnostic.fresh;
+  const playable=ready&&canTestHaptics()&&diagnostic?.connected&&motionDiagnostic?.connected&&motionDiagnostic.fresh;
   for(const id of ['hd-left','hd-right','hd-both'])$(id).disabled=!playable;
   $('hd-stop').disabled=!ready;
 }
@@ -135,7 +139,7 @@ function renderMotion(m){
   $('host-rumble-count').textContent=String(m.rumblePackets);
   $('haptic-bt-count').textContent=String(m.btPackets);$('haptic-bt-failures').textContent=String(m.btFailures);
   $('haptic-test-state').textContent=m.testActive?`本地试振进行中 · 剩余 ${m.remaining} ms`:
-    activeMode()===6?'Pro 2 暂无完整 HD Rumble 2；本地 HD 试振请切换纯 Pro 或 Pro+麦克风。':'测试不会保存设置，600 毫秒后自动停止。';
+    activeMode()===6&&!canTestHaptics()?'Pro 2 暂无完整 HD Rumble 2；本地 HD 试振请切换纯 Pro 或 Pro+麦克风。':'测试不会保存设置，600 毫秒后自动停止。';
   enableHapticControls();
 }
 async function readMotion(){
@@ -147,7 +151,7 @@ async function readMotion(){
 for(const [id,pattern] of [['hd-left',1],['hd-right',2],['hd-both',3],['hd-stop',0]]){
   $(id).onclick=()=>run(async()=>{
     if(!(diagnostic?.capabilities&64))throw Error('本地体感与试振需要 r7 固件。');
-    if(pattern&&(![3,4].includes(activeMode())||!diagnostic.connected))throw Error('请连接手柄，并切换纯 Pro 或 Pro+麦克风。');
+    if(pattern&&(!canTestHaptics()||!diagnostic.connected))throw Error('请连接手柄，并切换纯 Pro 或 Pro+麦克风。');
     await send(0xf6,new Uint8Array([0x10,pattern,0x58,2]));
     await delay(45);await readMotion();
     if(pattern&&!motionDiagnostic?.testActive)throw Error('设备未确认本地试振，请检查蓝牙连接并重试。');
@@ -214,6 +218,7 @@ async function read(){
   const version=new TextDecoder().decode(await receive(0xf8)).replace(/\0.*$/s,'');
   const state=decodeStatus(await receive(0xf9));
   if(generation!==readGeneration)throw Error('读取期间设备已经断开，请重新连接。');
+  labels[4]=version.includes('NS2HD-A1')?'Pro + USB 耳麦':'Pro + USB 麦克风';
   original=cfg;firmware=version;renderStatus(state);showConfig(cfg);failures=0;
   $('device').textContent=`${device.productName||'DS5 接收器'} · ${version}`;
   $('firmware-value').textContent=version;

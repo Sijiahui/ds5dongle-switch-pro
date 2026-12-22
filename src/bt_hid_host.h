@@ -2,6 +2,7 @@
 #define BT_HID_HOST_H
 
 #include <stdint.h>
+int bt_ns2_advertise(const uint8_t *manufacturer);
 #include <stdbool.h>
 uint8_t bt_hid_host_last_disconnect_reason(void);
 uint32_t bt_hid_host_disconnect_count(void);
