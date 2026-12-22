@@ -1,0 +1,4 @@
+IMAGES = {
+    "A2-HS": "61362c33016ffad41f407e45f9f2fd905e1436611da4dffb5801f6efcc3180ab",
+    "A3-HS": "3bf70a63af3b96dfd28670da6ba61f7640c84922b1f59c9b4a8ee4745b472f99"
+}

@@ -25,9 +25,11 @@ bouffalo_sdk_ds5/
 /hil/*.log
 /hil/*.jsonl
 /hil/*.exe
-/HS-build/
+/HS-build/*
+!/HS-build/build.cmd
+!/HS-build/check.py
 /HS-release/*.log
-/HS-release/approved.py
+/HS-release/*.exe
 /HS-release/local_approval.json
 /inspect/
 /hs-sdk/

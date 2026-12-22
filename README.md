@@ -79,6 +79,8 @@
 
 ## 构建和测试
 
+[A2-HS 与 A3-HS 构建和离线验证记录](HS-release/README.md) 包含本次镜像的 SHA-256 和模拟 ROM 测试结果。
+
 [Windows 实机测试工具与 4DS 记录](hil/README.md) · [A2、A3 引脚与 USB 兼容性核对](hil/compatibility.md)。Haute42 3.27 的原厂读回与应用镜像比对已完成，实验固件仍待该板实测。
 
 使用 [专用 Bouffalo SDK](https://github.com/sqlCRT/bouffalo_sdk/tree/b3532953322194233f80436701e7fb6bb4ad8275) 和 T-Head RISC-V 工具链。Windows 参考[构建与刷写说明](docs/SWITCH_PRO_CN.md#构建)。macOS 将 SDK 放在仓库同级的 `bouffalo_sdk` 目录，准备好工具链、CMake 和 GNU Make 4 后，在仓库根目录运行：

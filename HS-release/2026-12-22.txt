@@ -1,0 +1,36 @@
+Windows build verification (local development checkout)
+
+A2 original zip verified; FS 799488 5d1e59e63c2027348e21f45aa4bec4e61830e601318ae5bd264498126f8e90ea
+USB_DEV_CTL 0x31a5c ori a5, a5, 0x200 c.sw a5, 0(s1) c.lw a5, 0(s1) ori a5, a5, 0x10 c.sw a5, 0(s1) lw a3, 0x100(a4) addi a5, a4, 0x100 c.andi a3, 0x10 c.bnez a3, -0xa c.lw a3, 4(a5)
+A2 HS 812016 61362c33016ffad41f407e45f9f2fd905e1436611da4dffb5801f6efcc3180ab
+USB_DEV_CTL 0x94bd2 andi a4, a4, -0x201 c.sw a4, 0(a5) c.lw a4, 0(a5) ori a4, a4, 0x10 c.sw a4, 0(a5) lui a4, 0x20072 lw a3, 0x100(a4) addi a5, a4, 0x100 c.andi a3, 0x10 c.bnez a3, -0xa
+header changes relative to stock [132, 133, 134, 252, 253, 254, 255]
+boot2_bl616_isp_release_v8.1.8.bin match stock True
+partition.bin match stock True
+last application byte 0xd63ef last erase byte 0xd6fff
+A3 original zip verified; FS 799488 176ac7f3b19fad86887a662ac72dc8d9b9ec2332efd4c6035b05d85e7572b3a1
+USB_DEV_CTL 0x31bee ori a5, a5, 0x200 c.sw a5, 0(s1) c.lw a5, 0(s1) ori a5, a5, 0x10 c.sw a5, 0(s1) lw a3, 0x100(a4) addi a5, a4, 0x100 c.andi a3, 0x10 c.bnez a3, -0xa c.lw a3, 4(a5)
+A3 HS 812016 3bf70a63af3b96dfd28670da6ba61f7640c84922b1f59c9b4a8ee4745b472f99
+USB_DEV_CTL 0x94bd2 andi a4, a4, -0x201 c.sw a4, 0(a5) c.lw a4, 0(a5) ori a4, a4, 0x10 c.sw a4, 0(a5) lui a4, 0x20072 lw a3, 0x100(a4) addi a5, a4, 0x100 c.andi a3, 0x10 c.bnez a3, -0xa
+header changes relative to stock [132, 133, 134, 252, 253, 254, 255]
+boot2_bl616_isp_release_v8.1.8.bin match stock True
+partition.bin match stock True
+last application byte 0xd63ef last erase byte 0xd6fff
+PASS
+
+
+Mock ROM only (no hardware)
+test_backup_error (__main__.Tests.test_backup_error) ... ok
+test_bad_input (__main__.Tests.test_bad_input) ... ok
+test_erase_failure (__main__.Tests.test_erase_failure) ... ok
+test_mismatch (__main__.Tests.test_mismatch) ... ok
+test_no_repeat (__main__.Tests.test_no_repeat) ... ok
+test_outside_corruption (__main__.Tests.test_outside_corruption) ... ok
+test_refuse_commands (__main__.Tests.test_refuse_commands) ... ok
+test_stock_to_each_and_switch (__main__.Tests.test_stock_to_each_and_switch) ... ok
+test_wrong_id_security_unstable (__main__.Tests.test_wrong_id_security_unstable) ... ok
+
+----------------------------------------------------------------------
+Ran 9 tests in 0.625s
+
+OK
