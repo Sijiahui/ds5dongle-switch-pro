@@ -4,7 +4,7 @@
 #include <stdint.h>
 
 /* Protocol core has no RTOS/USB dependencies so packet fixtures run on a PC. */
-struct switch_motor { float hz[2], amp[2], phase[2]; };
+struct switch_motor { float hz[2], amp[2]; uint32_t phase[2]; };
 struct switch_pro {
     uint8_t ds[63], mac[6], mode, player_leds;
     bool imu, vibration, usb_stream, usb_identified, mode_selected;

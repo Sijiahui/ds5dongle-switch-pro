@@ -18,13 +18,19 @@ struct pro2_state {
     uint8_t motion_pdu[30], user_calibration[PRO2_USER_CAL_SIZE];
     ns2_ds5_motion_state_t motion;
 };
-struct pro2_rx { uint8_t data[PRO2_COMMAND_MAX]; unsigned used, expected; };
+struct pro2_rx { uint8_t data[PRO2_COMMAND_MAX]; unsigned used, expected; uint32_t last_us; };
 /* One Bulk transfer may contain fragments of an 80-byte calibration write. */
 unsigned pro2_rx_feed(struct pro2_rx *rx, const uint8_t *p, unsigned len);
 void pro2_init(struct pro2_state *s);
 void pro2_disconnect(struct pro2_state *s);
 void pro2_input(struct pro2_state *s, const struct switch_pro *in, bool edge, uint32_t us);
 bool pro2_take_led(struct pro2_state *s, uint8_t report[48]);
+static inline unsigned pro2_feed_timed(struct pro2_rx *rx,const uint8_t *p,unsigned len,uint32_t us)
+{
+    if ((uint32_t)(us-rx->last_us)>50000 || !len) rx->used=rx->expected=0;
+    rx->last_us=us;
+    return pro2_rx_feed(rx,p,len);
+}
 void pro2_set_mac(struct pro2_state *s, const uint8_t mac[6]);
 /* Native console EP0 identity requests, independent of the WinUSB PC path. */
 bool pro2_control(const struct pro2_state *s, uint8_t type, uint8_t request,

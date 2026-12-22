@@ -59,33 +59,6 @@ static inline bool ns2_capture(struct ns2_frame *frame, const uint8_t *p,
     return true;
 }
 
-/* The DualSense sends two 32-sample slots per report. Keep a short
- * transient that would otherwise be overwritten by its stop before TX.
- * Never build up a playback backlog when the radio is congested. */
-struct ns2_slots { struct ns2_frame previous, latest; bool pending; };
-
-static inline bool ns2_push(struct ns2_slots *q, const uint8_t *p, unsigned n, uint32_t ms)
-{
-    struct ns2_frame next;
-    if (!ns2_capture(&next,p,n,ms)) return false;
-    q->previous = q->latest;
-    q->previous.valid &= q->pending;
-    q->pending = true;
-    q->latest = next;
-    return true;
-}
-
-static inline struct ns2_frame ns2_next(struct ns2_slots *q, uint32_t now)
-{
-    struct ns2_frame frame = q->latest;
-    if (frame.valid && q->previous.valid && (uint32_t)(now-q->previous.ms) < 22)
-        frame = q->previous;
-    else
-        q->pending = false;
-    q->previous.valid = false;
-    return frame;
-}
-
 /* joy2-protocol's default 96 codes/octave curve; amplitudes use linear
  * normalization to its 450-code ceiling. This is a synthesis approximation. */
 static inline void ns2_decode(struct switch_pro *player, const struct ns2_frame *frame)

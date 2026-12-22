@@ -218,7 +218,7 @@ async function read(){
   const version=new TextDecoder().decode(await receive(0xf8)).replace(/\0.*$/s,'');
   const state=decodeStatus(await receive(0xf9));
   if(generation!==readGeneration)throw Error('读取期间设备已经断开，请重新连接。');
-  labels[4]=version.includes('NS2HD-A1')?'Pro + USB 耳麦':'Pro + USB 麦克风';
+  labels[4]=/NS2HD-A[12]/.test(version)?'Pro + USB 耳麦':'Pro + USB 麦克风';
   original=cfg;firmware=version;renderStatus(state);showConfig(cfg);failures=0;
   $('device').textContent=`${device.productName||'DS5 接收器'} · ${version}`;
   $('firmware-value').textContent=version;

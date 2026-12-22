@@ -515,15 +515,13 @@ void audio_task(void *arg)
             } else if (now >= pro_next_us) {
                 /* 64 stereo samples at 3kHz = 21 1/3ms per BT packet.
                  * No Opus work and no USB Audio stream needed in Pro mode. */
-                for (unsigned slot = 0; slot < 2; ++slot)
-                    usb_gamepad_switch_render((uint32_t)(now / 1000),
-                        config_get()->haptics_gain, haptic_slots[slot], 32);
+                usb_gamepad_switch_render((uint32_t)(now / 1000),
+                    config_get()->haptics_gain, (int8_t *)&haptic_slots, 64);
                 int result=send_audio_report(false);
                 uint32_t retry=pro_audio_retry_delay_us(&pro_send_failures,result);
                 if(result && pro_send_failures==3)
                     LOG_WRN("[AUDIO] Pro TX congestion; backing off without disconnecting input\n");
-                /* Schedule from this attempt, never catch up stale haptics. */
-                pro_next_us = now + retry;
+                pro_next_us = pro_audio_deadline(now,pro_next_us,retry,result);
             }
             vTaskDelay(pdMS_TO_TICKS(1));
             continue;

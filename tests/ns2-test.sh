@@ -6,3 +6,5 @@ cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -DLOG_LEVEL=0 -Wn
 ./build-tests/ns2-test
 cc -std=c11 -Wall -Wextra -Werror -Wno-unused-parameter -DLOG_LEVEL=0 -fsanitize=address,undefined -Isrc -Itests/stubs tests/pro_audio_test.c src/ds5_usb_audio.c -o build-tests/pro-audio-test
 ./build-tests/pro-audio-test
+cc -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined -Isrc tests/timeline_test.c src/switch_pro.c -lm -o build-tests/timeline-test
+./build-tests/timeline-test

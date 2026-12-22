@@ -255,16 +255,23 @@ unsigned switch_pro_output(struct switch_pro *s, const uint8_t *p, unsigned len,
 void switch_pro_render(struct switch_pro *s, uint32_t ms, float gain,
                        int8_t *stereo, unsigned frames)
 {
-    const float tau = 6.28318530718f;
+    /* One cycle at 3000 Hz in 10 microhertz units. Integer accumulation
+     * prevents a small phase rounding error at every sample for hours. */
+    const uint32_t cycle = 300000000u;
+    const float radians = 6.28318530718f / 300000000.f;
+    uint32_t step[2][2];
+    for(unsigned ch=0;ch<2;ch++)
+        for(unsigned band=0;band<2;band++)
+            step[ch][band]=(uint32_t)(s->motor[ch].hz[band]*100000.f+0.5f);
     bool active = s->vibration && (uint32_t)(ms - s->rumble_ms) < 250;
     for (unsigned i = 0; i < frames; ++i) {
         for (unsigned ch = 0; ch < 2; ++ch) {
             struct switch_motor *m = &s->motor[ch];
             float v = 0;
             for (unsigned band = 0; band < 2; ++band) {
-                v += sinf(m->phase[band]) * m->amp[band];
-                m->phase[band] += tau * m->hz[band] / 3000;
-                if (m->phase[band] >= tau) m->phase[band] -= tau;
+                v += sinf(m->phase[band]*radians) * m->amp[band];
+                m->phase[band] += step[ch][band];
+                if (m->phase[band] >= cycle) m->phase[band] -= cycle;
             }
             /* Shared headroom for two bands; clamp after user gain. */
             int n = active ? (int)(v * 63 * gain) : 0;

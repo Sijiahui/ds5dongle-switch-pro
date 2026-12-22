@@ -75,7 +75,7 @@ static void console_task(uint64_t now)
         dirty = bt_settings_set_bin("ns2_addr",target,6) != 0;
         save_at = now + 5000000;
     }
-    bool asleep = enabled && !usb_gamepad_configured();
+    bool asleep = enabled && host_suspended && !usb_gamepad_configured();
     if (advertising && now >= stop_retry_at && (!asleep || now >= stop_at)) {
         int err = bt_ns2_advertise(NULL);
         advertising = err != 0;
@@ -143,7 +143,7 @@ void usb_wake_init(void)
 void usb_wake_on_suspend(void)
 {
     if (host_suspended) return;
-    resume_pad = pad_present;
+    resume_pad = pad_present || reconnect_pending;
     reconnect_pending = false;
     host_suspended = true;
     host_resumed = false;
@@ -200,7 +200,7 @@ void usb_wake_on_bt_connect(void)
     pad_present = true;
     reconnect_pending = false;
     if (usb_gamepad_pro2_mode()) {
-        if (!usb_gamepad_configured()) wake_pending = true;
+        if (host_suspended && !usb_gamepad_configured()) wake_pending = true;
         return;
     }
     bool should_wake = host_suspended &&
@@ -237,7 +237,7 @@ void usb_wake_on_bt_input(const uint8_t *payload, uint16_t len)
     uint8_t b9 = payload[9];
 
     if (usb_gamepad_pro2_mode()) {
-        if ((b9 & 1) && !(prev_b9 & 1) && !usb_gamepad_configured())
+        if (host_suspended && (b9 & 1) && !(prev_b9 & 1) && !usb_gamepad_configured())
             wake_pending = true;
         prev_b9 = b9;
         return;

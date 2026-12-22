@@ -10,4 +10,9 @@ static inline uint32_t pro_audio_retry_delay_us(uint32_t *failures, int result)
     if(*failures<50) ++*failures;
     return *failures>=50?1000000:*failures>=10?250000:*failures>=3?100000:21333;
 }
+/* Carry small RTOS wake-up errors forward without catch-up bursts. */
+static inline uint64_t pro_audio_deadline(uint64_t now,uint64_t prev,uint32_t delay,int result)
+{
+    return (!result && prev && now-prev<2000 ? prev : now) + delay;
+}
 #endif

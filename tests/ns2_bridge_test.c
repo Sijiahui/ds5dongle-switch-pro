@@ -1,4 +1,4 @@
-#include "ns2_bridge.h"
+#include "ns2_timeline.h"
 #include "usb_wake.h"
 #include "config.h"
 #include <assert.h>
@@ -117,12 +117,33 @@ int main(void)
     for(unsigned i=0;i<128;i++) assert(!samples[i]);
     struct ns2_slots q={0};
     p[1]=0x50;
-    assert(ns2_push(&q,p,42,410));
+    struct ns2_window w;
+    assert(ns2_push(&q,p,42,410000));
     p[1]=0x10;
-    assert(ns2_push(&q,p,42,414));
-    assert(ns2_next(&q,420).ms==410 && ns2_next(&q,420).ms==414);
-    assert(ns2_push(&q,p,42,418));
-    assert(ns2_next(&q,500).ms==418);
+    assert(ns2_push(&q,p,42,414000));
+    ns2_take(&q,&w,420000);
+    assert(w.count==3 && ns2_at(&w,414000)-ns2_at(&w,410000)==12);
+    ns2_render(&w,&s,1,samples);
+    for(unsigned i=0;i<64;i++){
+        if (i<34 || i>=46) assert(!samples[i*2]);
+        assert(!samples[i*2+1]);
+    }
+    assert(samples[35*2]);
+    /* Saturation: newest stop wins, stale pulses cannot reappear. */
+    p[1]=0x50;
+    for (unsigned i=0;i<100;i++) assert(ns2_push(&q,p,42,422000+4000*i));
+    assert(q.count==NS2_DEPTH);
+    p[1]=0x10;assert(ns2_push(&q,p,42,822000));
+    ns2_take(&q,&w,1000000);
+    ns2_render(&w,&s,1,samples);
+    for(unsigned i=0;i<128;i++) assert(!samples[i]);
+    p[1]=0x50;
+    uint64_t t=(UINT64_C(1)<<32)*1000-2000;
+    assert(ns2_push(&q,p,42,t));
+    ns2_take(&q,&w,t+16000);ns2_render(&w,&s,1,samples);
+    assert(samples[100] || samples[102]);
+    ns2_take(&q,&w,t+280000);ns2_render(&w,&s,1,samples);
+    for(unsigned i=0;i<128;i++) assert(!samples[i]);
     ns2_test_tone(&s,2,500);
     switch_pro_render(&s,500,1,samples,64);
     for(unsigned i=0;i<128;i+=2) assert(!samples[i]);

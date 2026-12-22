@@ -1143,7 +1143,9 @@ static void usb_task(void *arg)
         if (ds5_connected && usb_fwd_count > 0 &&
             (bflb_mtimer_get_time_us() - last_input_us) > CONN_WATCHDOG_US) {
             LOG_WRN("[MAIN] Watchdog: no input for 3s, force disconnect\n");
+            bool recover = !usb_wake_host_suspended() && !bt_hid_host_is_switching();
             bt_hid_host_force_disconnect();
+            if (recover && !ds5_connected) lost_link = true;
             last_input_us = bflb_mtimer_get_time_us();
             usb_fwd_count = 0;
         }

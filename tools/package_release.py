@@ -67,7 +67,7 @@ def main():
     marker = revision
     if args.local_preview and b'Pro-dev1 r18 NS2HD' in image:
         common['NS2HD_CN.md'] = (ROOT / 'docs/NS2HD_CN.md').read_bytes()
-        marker += ' NS2HD-A1' if b'Pro-dev1 r18 NS2HD-A1' in image else ' NS2HD'
+        marker += re.search(rb'Pro-dev1 r18( NS2HD(?:-A[12])?)', image).group(1).decode('ascii')
     if not re.search(rb'LCT616-DS5 \d+\.\d+ Pro-dev1 ' + marker.encode('ascii') + rb'\x00', image):
         raise SystemExit('Built firmware does not match the current LCTech FS revision. Rebuild before packaging.')
     manifest = {'version': args.version, 'firmware_revision': revision, 'source_commit': commit, 'hardware_verified': False,

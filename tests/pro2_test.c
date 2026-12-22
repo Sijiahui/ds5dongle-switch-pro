@@ -49,6 +49,12 @@ static void native_extension_tests(void)
     /* FS split calibration write, readback, factory protection, RX reset. */
     uint8_t write[80]={2,0x91,0,5,0,72,0,0};write[12]=0;write[13]=0xc0;write[14]=0x1f;
     for(unsigned i=16;i<80;i++)write[i]=(uint8_t)i;
+    struct pro2_rx timed={0};
+    uint8_t fresh[16]={3,0x91,0,13,0,8};
+    assert(!pro2_feed_timed(&timed,write,64,UINT32_MAX-30000));
+    assert(pro2_feed_timed(&timed,fresh,16,30000)==16 && timed.data[0]==3);
+    assert(!pro2_feed_timed(&timed,write,64,40000));
+    assert(pro2_feed_timed(&timed,write+64,16,41000)==80);
     struct pro2_rx rx={0};assert(!pro2_rx_feed(&rx,write,64));
     assert(pro2_rx_feed(&rx,write+64,16)==80&&pro2_command(&s,rx.data,80,reply)==16);
     assert(s.calibration_dirty&&!memcmp(s.user_calibration,write+16,64));
