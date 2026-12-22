@@ -19,3 +19,17 @@ bouffalo_sdk_ds5/
 *.zip
 .DS_Store
 *.code-workspace
+
+# Windows HIL data and machine-specific builds
+/private-backups/
+/hil/*.log
+/hil/*.jsonl
+/hil/*.exe
+/HS-build/
+/HS-release/*.log
+/HS-release/approved.py
+/HS-release/local_approval.json
+/inspect/
+/hs-sdk/
+/hs-tc/
+/hs-gcc/

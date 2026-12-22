@@ -1,0 +1,157 @@
+{
+  "pair-input": [
+    {
+      "utc": "2026-12-22T11:48:20.936Z",
+      "event": "start",
+      "seconds": 10
+    },
+    {
+      "utc": "2026-12-22T11:48:21.062Z",
+      "event": "candidate_count",
+      "n": 0
+    },
+    {
+      "utc": "2026-12-22T11:48:30.946Z",
+      "event": "interval_ms",
+      "n": 0,
+      "over20": 0,
+      "total": 0
+    },
+    {
+      "utc": "2026-12-22T11:48:30.947Z",
+      "event": "end",
+      "elapsed_ms": 10011.3551,
+      "total": 0,
+      "opened": 0,
+      "losses": 0,
+      "returns": 0
+    }
+  ],
+  "replug-input": [
+    {
+      "utc": "2026-12-22T11:50:12.087Z",
+      "event": "start",
+      "seconds": 10
+    },
+    {
+      "utc": "2026-12-22T11:50:12.257Z",
+      "event": "open",
+      "vid": 1356,
+      "pid": 3302,
+      "rev": 257,
+      "iface": 3
+    },
+    {
+      "utc": "2026-12-22T11:50:14.324Z",
+      "event": "first",
+      "length": 64,
+      "report": 1,
+      "after_open_ms": 2066.8431
+    },
+    {
+      "utc": "2026-12-22T11:50:15.297Z",
+      "event": "stream_gap",
+      "last_ms": 2516.5795
+    },
+    {
+      "utc": "2026-12-22T11:50:18.324Z",
+      "event": "stream_return",
+      "gap_ms": 3919.9543000000003
+    },
+    {
+      "utc": "2026-12-22T11:50:19.349Z",
+      "event": "stream_gap",
+      "last_ms": 6516.4727
+    },
+    {
+      "utc": "2026-12-22T11:50:22.095Z",
+      "event": "interval_ms",
+      "n": 7,
+      "p50": 29.964200000000346,
+      "p95": 3919.9543000000003,
+      "p99": 3919.9543000000003,
+      "max": 3919.9543000000003,
+      "over20": 6,
+      "total": 8
+    },
+    {
+      "utc": "2026-12-22T11:50:22.096Z",
+      "event": "end",
+      "elapsed_ms": 10009.600699999999,
+      "total": 8,
+      "opened": 1,
+      "losses": 2,
+      "returns": 1
+    }
+  ],
+  "follow": [
+    {
+      "utc": "2026-12-22T11:50:34.308Z",
+      "event": "start",
+      "seconds": 4
+    },
+    {
+      "utc": "2026-12-22T11:50:34.480Z",
+      "event": "open",
+      "vid": 1356,
+      "pid": 3302,
+      "rev": 257,
+      "iface": 3
+    },
+    {
+      "utc": "2026-12-22T11:50:34.482Z",
+      "event": "first",
+      "length": 64,
+      "report": 1,
+      "after_open_ms": 0.6449999999999818
+    },
+    {
+      "utc": "2026-12-22T11:50:38.309Z",
+      "event": "interval_ms",
+      "n": 1662,
+      "p50": 1.53650000000016,
+      "p95": 5.452099999999973,
+      "p99": 8.54340000000002,
+      "max": 23.52430000000004,
+      "over20": 3,
+      "total": 1663
+    },
+    {
+      "utc": "2026-12-22T11:50:38.309Z",
+      "event": "end",
+      "elapsed_ms": 4001.7403,
+      "total": 1663,
+      "opened": 1,
+      "losses": 0,
+      "returns": 0
+    }
+  ],
+  "motion": [
+    {
+      "utc": "2026-12-22T11:50:47.897Z",
+      "reports": 1328,
+      "distinctIMU": 1297,
+      "distinctSticks": 1,
+      "distinctButtons": 1
+    },
+    {
+      "utc": "2026-12-22T11:53:10.335Z",
+      "reports": 1166,
+      "distinctIMU": 1148,
+      "distinctSticks": 4,
+      "distinctButtons": 1
+    }
+  ],
+  "descTest": [
+    "snapshot A2",
+    "hs=0 other=0 HID=64 interval=4 bulk=64 PASS",
+    "hs=0 other=1 HID=64 interval=4 bulk=64 PASS",
+    "hs=1 other=0 HID=64 interval=6 bulk=512 PASS",
+    "hs=1 other=1 HID=64 interval=6 bulk=512 PASS",
+    "snapshot A3",
+    "hs=0 other=0 HID=64 interval=4 bulk=64 PASS",
+    "hs=0 other=1 HID=64 interval=4 bulk=64 PASS",
+    "hs=1 other=0 HID=64 interval=6 bulk=512 PASS",
+    "hs=1 other=1 HID=64 interval=6 bulk=512 PASS"
+  ]
+}
