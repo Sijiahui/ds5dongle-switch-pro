@@ -13,6 +13,7 @@
 #define PRO2_USER_CAL_SIZE 128
 struct pro2_state {
     uint8_t mode, features, mask, mac[6], ltk[16], player_leds;
+    bool usb_initialized, native_y;
     bool streaming, edge, motion_valid, led_pending, calibration_dirty;
     uint32_t counter, motion_sequence, sensor_time_us;
     uint8_t motion_pdu[30], user_calibration[PRO2_USER_CAL_SIZE];

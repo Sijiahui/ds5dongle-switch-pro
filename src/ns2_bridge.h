@@ -42,20 +42,26 @@ struct ns2_frame {
     bool valid;
 };
 
-static inline bool ns2_capture(struct ns2_frame *frame, const uint8_t *p,
-                               unsigned n, uint32_t ms)
-{
-    if (!p || n < 23 || n > 64 || p[0] != 2) return false;
-    struct ns2_frame next = {.ms=ms, .valid=true};
-    for (unsigned c=0; c<2; ++c) {
-        const uint8_t *block = p+1+16*c;
-        switch (block[0] >> 4) {
-        case 5: memcpy(next.band[c], block+1, 5); break;
-        case 1: break; /* explicit stop */
-        default: return false;
-        }
+/* Block header high nibble: 1=stop, 5/6/7=one/two/three packed
+ * dual-band samples. Validate both blocks before queuing any samples. */
+static inline unsigned ns2_count(unsigned h) {return h==1?0:h>=5 && h<=7?h-4:4;}
+static inline unsigned ns2_samples(const uint8_t *p,unsigned n) {
+    if(!p || n<23 || n>64 || p[0]!=2)return 0;
+    unsigned l=ns2_count(p[1]>>4),r=ns2_count(p[17]>>4);
+    if(l>3 || r>3 || n<18+5*r)return 0;
+    return l>r?l:r?r:1;
+}
+static inline void ns2_unpack(struct ns2_frame *f,const uint8_t *p,unsigned index,uint32_t ms) {
+    *f=(struct ns2_frame){.ms=ms,.valid=true};
+    for(unsigned c=0;c<2;c++) {
+        const uint8_t *block=p+1+16*c;
+        unsigned n=ns2_count(block[0]>>4);
+        if(n)memcpy(f->band[c],block+1+5*(index<n?index:n-1),5);
     }
-    *frame = next;
+}
+static inline bool ns2_capture(struct ns2_frame *f,const uint8_t *p,unsigned n,uint32_t ms) {
+    if(!ns2_samples(p,n))return false;
+    ns2_unpack(f,p,0,ms);
     return true;
 }
 

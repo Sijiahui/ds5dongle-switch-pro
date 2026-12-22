@@ -5,7 +5,7 @@
 
 /* Fixed, versioned on-flash / WebHID payload. No addresses or pairing keys. */
 #define HOST_TRACE_SIZE 63
-struct host_trace { uint8_t bytes[HOST_TRACE_SIZE]; uint32_t started; unsigned saves; volatile int pc; };
+struct host_trace { uint8_t bytes[HOST_TRACE_SIZE]; uint32_t started, failed_at; unsigned saves, retries; volatile int pc; };
 static inline void host_trace_init(struct host_trace *t, uint8_t mode, uint32_t now)
 {
     memset(t,0,sizeof(*t));t->bytes[0]=0xc8;t->bytes[1]=1;t->bytes[2]=mode;t->started=now;
@@ -21,6 +21,13 @@ static inline int host_trace_due(const struct host_trace *t,uint32_t now)
 {
     /* At most two writes per boot. Configuration-tool sessions preserve the
      * console record; unplugging and returning to a PC must not erase it. */
-    return !t->pc && t->saves<2 && (uint32_t)(now-t->started)>=(t->saves?30000u:8000u);
+    return !t->pc && t->saves<2 && (!t->retries || (uint32_t)(now-t->failed_at)>=1000u)
+        && (uint32_t)(now-t->started)>=(t->saves?30000u:8000u);
+}
+static inline void host_trace_saved(struct host_trace *t,uint32_t now,int ok)
+{
+    /* One bounded retry per checkpoint, never spin on failing storage. */
+    if(!ok && !t->retries) { t->failed_at=now;t->retries=1;return; }
+    ++t->saves;t->retries=0;
 }
 #endif

@@ -1,4 +1,4 @@
-import {fields,decode,encode,featurePayload,supportsConfig,decodeStatus,decodeMotionStatus,decodeHostTrace} from './config.js';
+import {fields,decode,encode,featurePayload,supportsConfig,decodeStatus,decodeMotionStatus,decodeHostTrace,decodePro2Trace,decodeFollowTrace,decodeGameTrace,decodeHdTrace} from './config.js';
 import {mountUpdates} from './updates.js';
 
 const $=id=>document.getElementById(id);
@@ -67,13 +67,14 @@ function mustReconnect(next){
 function updateSummary(){
   const mode=Number($('controller_mode').value);
   document.querySelectorAll('[data-mode]').forEach(b=>b.classList.toggle('selected',Number(b.dataset.mode)===mode||(Number(b.dataset.mode)===2&&mode<=2)));
-  $('mode-note').textContent=mode===6?'独立 Switch 2 Pro 实验协议：输入、体感及 SDL 基础震动转换；静音键映射 C。无耳麦音频，完整 HD Rumble 2 和 Switch 2 主机均未验证。':mode===5?'电脑 XInput + 四通道 USB 音频：前两通道声音，后两通道触觉；普通音频可在音频页转为触觉。音频播放优先于双马达震动，无麦克风。':mode===4&&/NS2HD-A[123]/.test(firmware)?'USB 耳麦实验模式。插入手柄耳机后输出立体声，支持麦克风输入。主机兼容性待实测。':mode===4?'增加独立 USB 麦克风接口。先在电脑选择此输入设备测试，Switch 2 的复合设备兼容性待实测。':mode===3?'一代 Switch Pro 协议。主机开启有线通信；浏览器普通手柄输入使用标准 0x3F，模拟器可切为完整报告。':'保留 DualSense 原生音频、麦克风、自适应扳机和键鼠功能。';
+  $('mode-note').textContent=mode===6&&/NS2HD-A2-(HS|FS)-R4/.test(firmware)?'Switch 2 Pro 模式支持按键、摇杆、体感数据和 HD 震动 2 转译。静音键映射为 C。此模式不提供麦克风或游戏音频。':mode===6?'独立 Switch 2 Pro 实验协议：输入、体感及 SDL 基础震动转换；静音键映射 C。无耳麦音频，完整 HD Rumble 2 和 Switch 2 主机均未验证。':mode===5?'电脑 XInput + 四通道 USB 音频：前两通道声音，后两通道触觉；普通音频可在音频页转为触觉。音频播放优先于双马达震动，无麦克风。':mode===4&&firmware.includes('NS2HD-A1')?'USB 耳麦实验模式。插入手柄耳机后输出立体声，支持麦克风输入。主机兼容性待实测。':mode===4?'增加独立 USB 麦克风接口。先在电脑选择此输入设备测试，Switch 2 的复合设备兼容性待实测。':mode===3?'一代 Switch Pro 协议。主机开启有线通信；浏览器普通手柄输入使用标准 0x3F，模拟器可切为完整报告。':'保留 DualSense 原生音频、麦克风、自适应扳机和键鼠功能。';
   if(mode===5&&diagnostic?.extended&&!(diagnostic.capabilities&16))$('mode-note').textContent='当前固件仅提供基础 XInput；四通道音频与音频触觉需要刷入 r5 或更新固件。';
   if(mode===6){
     const revision=Number(firmware.match(/Pro-dev1 r(\d+)/)?.[1]||0);
     $('mode-note').textContent=diagnostic&&!(diagnostic.capabilities&32)?'此接收器固件没有 Pro2 功能，不能保存该模式。请核对连接诊断中的固件版本，网页更新不会升级固件。':
       revision&&revision<8?'当前固件的 Pro2 主要面向电脑，缺少 NS2 主机身份与配对握手。主机测试需 r8 或更新固件；本接收器尚未通过 NS2 验收。':
       revision&&revision<10?'当前 Pro2 固件缺少本轮主机 0x09 体感、Edge GL/GR、玩家灯和校准保存扩展，请刷入 r10 后复测；无耳麦音频与完整 HD Rumble 2。':
+      /NS2HD-A2-(HS|FS)-R4/.test(firmware)?'支持单帧、双帧和三帧震动。试振检查手柄输出，底座实测后可导出诊断查看游戏震动增益。':
       firmware.includes(' NS2HD')?'NS2HD 实验版支持双频单帧震动，可在诊断中试振。开启唤醒后，先接已开机的 NS2 底座完成注册。休眠时按 PS 尝试唤醒，底座需持续供电。':
       'Pro2 实验：r10 新增主机 0x09 体感转换、Edge GL/GR、玩家灯与用户校准保存；电脑 0x05 保留。无耳麦音频与完整 HD Rumble 2，新功能待本接收器主机实测。';
   }
@@ -328,7 +329,17 @@ $('import').onchange=e=>run(async()=>{
 $('diagnostic-export').onclick=()=>run(async()=>{
   let previousHostSession=null,hostTraceError=null;
   if(device?.opened&&[3,4,6].includes(activeMode())&&Number(/\br(\d+)\b/.exec(firmware)?.[1])>=18){
-    try{previousHostSession=decodeHostTrace(await receive(0xfc));}
+    try{
+      previousHostSession=decodeHostTrace(await receive(0xfc));
+      if(activeMode()===6 && previousHostSession?.mode===6 && /A2-(HS|FS)-R[1234]/.test(firmware))
+        previousHostSession.usbDetail=decodePro2Trace(await receive(0xfd));
+      if(activeMode()===6 && previousHostSession?.mode===6 && /A2-(HS|FS)-R[234]/.test(firmware))
+        previousHostSession.follow=decodeFollowTrace(await receive(0xfe),previousHostSession.usbDetail);
+      if(activeMode()===6 && previousHostSession?.mode===6 && /A2-(HS|FS)-R[34]/.test(firmware))
+        previousHostSession.game=decodeGameTrace(await receive(0xf5),previousHostSession.usbDetail);
+      if(activeMode()===6 && previousHostSession?.mode===6 && /A2-(HS|FS)-R4/.test(firmware))
+        previousHostSession.hd=decodeHdTrace(await receive(0xf4));
+    }
     catch(error){hostTraceError=String(error);}
   }
   download('ds5-diagnostics.json',{app:'alpha.18',time:new Date().toISOString(),firmware,usb:device?{vendorId:device.vendorId,productId:device.productId,productName:device.productName}:null,config:original?decode(original):null,diagnostic,motionDiagnostic,previousHostSession,hostTraceError,events});

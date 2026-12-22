@@ -2,9 +2,9 @@
 #define NS2_TIMELINE_H
 #include "ns2_bridge.h"
 
-/* One 32-pair stereo packet at 3 kHz. Use USB arrival times, not the
+/* One 64-pair stereo packet at 3 kHz. Use USB arrival times, not the
  * number of reports, since the host also leaves gaps between effects. */
-enum { NS2_DEPTH = 16, NS2_PAIRS = 32 };
+enum { NS2_DEPTH = 16, NS2_PAIRS = 64 };
 struct ns2_event { struct ns2_frame frame; uint64_t us; };
 struct ns2_slots {
     struct ns2_event ring[NS2_DEPTH], held;
@@ -17,23 +17,36 @@ struct ns2_window {
     uint64_t start;
     uint32_t span;
 };
-static inline bool ns2_push(struct ns2_slots *q,const uint8_t *p,unsigned n,uint64_t us)
-{
-    struct ns2_event e={.us=us};
-    if (!ns2_capture(&e.frame,p,n,(uint32_t)(us/1000))) return false;
-    if (q->count==NS2_DEPTH) {
-        q->head=(q->head+1)%NS2_DEPTH;
-        --q->count;
+/* 5 ms subframe spacing is experimental. New reports supersede future
+ * subframes immediately, especially stop packets. Keep the original ring size. */
+static inline bool ns2_enqueue(struct ns2_slots *q,const uint8_t *p,unsigned n,uint64_t us,
+                               unsigned *overwritten,unsigned *superseded) {
+    *overwritten=*superseded=0;
+    unsigned count=ns2_samples(p,n);
+    if(!count)return false;
+    while(q->count && q->ring[(q->head+q->count-1)%NS2_DEPTH].us>=us) {
+        --q->count;++*superseded;
     }
-    q->ring[(q->head+q->count++)%NS2_DEPTH]=e;
+    for(unsigned i=0;i<count;i++) {
+        struct ns2_event e={.us=us+5000u*i};
+        ns2_unpack(&e.frame,p,i,(uint32_t)(e.us/1000));
+        if(q->count==NS2_DEPTH) {
+            q->head=(q->head+1)%NS2_DEPTH;--q->count;++*overwritten;
+        }
+        q->ring[(q->head+q->count++)%NS2_DEPTH]=e;
+    }
     return true;
+}
+static inline bool ns2_push(struct ns2_slots *q,const uint8_t *p,unsigned n,uint64_t us) {
+    unsigned lost,replaced;
+    return ns2_enqueue(q,p,n,us,&lost,&replaced);
 }
 /* Called with USB interrupts masked. No floating point or allocation here.
  * A long pause discards historical motion instead of replaying a backlog. */
 static inline void ns2_take(struct ns2_slots *q,struct ns2_window *w,uint64_t now)
 {
     uint64_t elapsed=now-q->last_tx;
-    w->span=q->last_tx && elapsed>=8000 && elapsed<=13500 ? (uint32_t)elapsed : 10667;
+    w->span=q->last_tx && elapsed>=16000 && elapsed<=26000 ? (uint32_t)elapsed : 21333;
     w->start=now>w->span ? now-w->span : 0;
     w->count=1;
     w->event[0]=q->held;

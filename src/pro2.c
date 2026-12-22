@@ -16,6 +16,11 @@ static void put16(uint8_t *p, int value) {
 static void put32(uint8_t *p, uint32_t value) { for(unsigned i=0;i<4;i++) p[i]=(uint8_t)(value>>(i*8)); }
 static int get16(const uint8_t *p) { return (int16_t)(p[0]|p[1]<<8); }
 static unsigned axis(uint8_t x) { return x<=128 ? x*16u : 2048u+(x-128u)*2047u/127u; }
+/* DS up=0, center=128, down=255. Preserve exact center and both endpoints. */
+static unsigned report09_y(uint8_t v,bool native) {
+    if(!native)return axis(v);
+    return v<=128 ? 2048u+((128u-v)*2047u+64u)/128u : ((255u-v)*2048u+63u)/127u;
+}
 static void stick(uint8_t *p, unsigned x, unsigned y) { p[0]=(uint8_t)x;p[1]=(uint8_t)((x>>8)|(y<<4));p[2]=(uint8_t)(y>>4); }
 
 void pro2_init(struct pro2_state *s) {
@@ -113,9 +118,15 @@ unsigned pro2_command(struct pro2_state *s, const uint8_t *p, unsigned len, uint
     if(cmd==3 && (sub==3 || sub==10) && len!=12) return 0;
     if(cmd==3 && sub==13 && len!=16) return 0;
     if(cmd==0x0c && (sub==6 ? len<16 : len!=12)) return 0;
-    if(cmd==9 && (sub!=7 || len!=16)) return 0;
+    /* USB player LEDs: 4-byte payload seen on the dock, 8 in the reference.
+     * Only byte 0 of the payload is used. Preserve validation for both forms. */
+    if(cmd==9 && (sub!=7 || (len!=16 && (len!=12 || p[2]!=0)))) return 0;
     if(cmd==0x15 && (sub<1 || sub>4 || ((sub==2 || sub==4) && len<25))) return 0;
     memset(reply,0,PRO2_REPLY_MAX);reply[0]=cmd;reply[1]=1;reply[2]=p[2];reply[3]=sub;reply[5]=0xf8;
+    /* Observed dock signature. Do not invert on USB enumeration, generic
+     * SDL initialization or HID polling. pro2_init clears on USB reset. */
+    if(s->usb_initialized && len==12 && !p[2] && !p[4] && sub==7 && (cmd==11 || cmd==9))
+        s->native_y=true;
     if(cmd==2) {
         uint32_t address=0;for(unsigned i=0;i<4;i++) address|=(uint32_t)p[12+i]<<(8*i);
         if(sub==5) {
@@ -172,6 +183,7 @@ unsigned pro2_command(struct pro2_state *s, const uint8_t *p, unsigned len, uint
         if(sub==10) { if(p[8]!=5 && p[8]!=9) return 0;s->mode=p[8];s->streaming=true; }
         /* Init USB / enable HID are actions, not boolean setters. Native
          * console requests may carry zero-filled initialization data. */
+        if(sub==13 && !p[2])s->usb_initialized=true;
         if(sub==3 || sub==13) { s->streaming=true;reply[8]=1;return 12; }
         return 8;
     }
@@ -211,6 +223,10 @@ unsigned pro2_command(struct pro2_state *s, const uint8_t *p, unsigned len, uint
     }
     if(cmd==0x18 && sub==3 && len>=9) { reply[8]=p[8];return 9; }
     if(cmd==0x10 && sub==1) { memcpy(reply+8,firmware_info,12);return 20; }
+    /* PicoSwitch2 v1.3.0 ns2_dispatch: 0B/07 has a USB header only.
+     * The dock uses a four-byte payload. Keep the empty query as well.
+     * The common validation above already checked the declared length. */
+    if(cmd==0x0b && sub==7 && (len==8 || len==12) && !p[2] && !p[4]) return 8;
     if(cmd==0x0b && (sub==3 || sub==4)) {
         static const uint8_t battery[2][4]={{0xa5,0x0e,0,0},{0x34,0,0x83,0}};
         memcpy(reply+8,battery[sub-3],4);return 12;
@@ -250,10 +266,9 @@ void pro2_report(struct pro2_state *s, const struct switch_pro *in, uint32_t us,
         out[4]|=((d[8]&1)?0x10:0)|((d[8]&4)?0x20:0)|
             ((d[8]&0x10)?0x40:0)|((d[8]&0x40)?0x80:0);
         out[5]=(d[9]&3)|((d[9]&4)?0x10:0)|((s->edge&&d[9]&0x40)?8:0)|((s->edge&&d[9]&0x80)?4:0);
-        /* Standard HID fallback uses screen coordinates (Y down). Native
-         * SDL/console-style 0x05 retains Nintendo's Y-up convention below. */
-        stick(out+6,axis(d[0]),axis(d[1]));
-        stick(out+9,axis(d[2]),axis(d[3]));
+        /* Windows HID defaults to Y-down. Report 05 has its own mapping. */
+        stick(out+6,axis(d[0]),report09_y(d[1],s->native_y));
+        stick(out+9,axis(d[2]),report09_y(d[3],s->native_y));
         out[12]=(s->features&0x20)?0x38:0x30;
         if(!(s->features&1))memset(out+3,0,3);
         if(!(s->features&2)) { stick(out+6,2048,2048);stick(out+9,2048,2048); }
@@ -327,7 +342,7 @@ static const uint8_t hid[]={
     6,0,0xff,9,1,0xa1,1,0x15,0,0x26,255,0,0x75,8,0x95,63,
     0x85,0xf6,9,1,0xb1,2,0x85,0xf7,9,2,0xb1,2,0x85,0xf8,9,3,0xb1,2,
     0x85,0xf9,9,4,0xb1,2,0x85,0xfa,9,6,0xb1,2,0x85,0xfc,9,7,0xb1,2,
-    0x85,0xfb,9,5,0x95,127,0xb1,2,0xc0
+    0x85,0xfd,9,8,0xb1,2,0x85,0xfe,9,9,0xb1,2,0x85,0xf5,9,10,0xb1,2,0x85,0xf4,9,11,0xb1,2,0x85,0xf3,9,12,0xb1,2,0x85,0xfb,9,5,0x95,127,0xb1,2,0xc0
 };
 static const uint8_t config[]={
     9,2,PRO2_CONFIG_LEN,0,2,1,0,0x80,250,

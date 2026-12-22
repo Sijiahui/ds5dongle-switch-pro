@@ -85,16 +85,7 @@ static volatile uint64_t primer_resend_us = 0;
 #define PRIMER_RESEND_DELAY_US  (300ULL * 1000ULL)
 /* Stealth mode: frames of Windows USB output to wait before sending primer */
 static volatile uint8_t stealth_primer_countdown = 0;
-/* Shared sequence for ordinary output and the Pro2 PCM stream. */
-uint8_t ds5_next_output_seq(void)
-{
-    static uint8_t seq;
-    taskENTER_CRITICAL();
-    uint8_t current=seq;
-    seq=(seq+1)&15;
-    taskEXIT_CRITICAL();
-    return current;
-}
+static uint8_t output_seq = 0;  /* sequence counter for 0x31 BT output */
 static bool first_input_logged = false;
 static uint32_t usb_fwd_count = 0;
 
@@ -878,7 +869,8 @@ static void bt_task(void *arg)
                 &lights,light_connection,light_now,payload+43);
             if(update!=LIGHT_UPDATE_NONE) {
                 if(update==LIGHT_UPDATE_SETUP)controller_light_setup(payload);
-                build_bt_output(payload,sizeof(payload),ds5_next_output_seq(),packet);
+                build_bt_output(payload,sizeof(payload),output_seq,packet);
+                output_seq=(output_seq+1)&15;
                 int result=bt_hid_host_send_output(packet,sizeof(packet));
                 if(!result)controller_light_refresh_sent(&lights,light_now,payload+43,update);
             }
@@ -889,7 +881,8 @@ static void bt_task(void *arg)
                 state_mgr_get(merged, DS5_USB_OUTPUT_PAYLOAD_LEN);
                 uint8_t bt_out[DS5_BT_OUTPUT_REPORT_SIZE];
                 build_bt_output(merged, DS5_USB_OUTPUT_PAYLOAD_LEN,
-                                ds5_next_output_seq(), bt_out);
+                                output_seq, bt_out);
+                output_seq = (output_seq + 1) & 0x0F;
                 bt_hid_host_send_output(bt_out, DS5_BT_OUTPUT_REPORT_SIZE);
                 state_mgr_clear_flags();
             }
@@ -906,7 +899,8 @@ static void bt_task(void *arg)
 
                     uint8_t bt_out[DS5_BT_OUTPUT_REPORT_SIZE];
                     build_bt_output(payload, DS5_USB_OUTPUT_PAYLOAD_LEN,
-                                    ds5_next_output_seq(), bt_out);
+                                    output_seq, bt_out);
+                    output_seq = (output_seq + 1) & 0x0F;
                     bt_hid_host_send_output(bt_out, DS5_BT_OUTPUT_REPORT_SIZE);
                     batch++;
                 }
@@ -936,7 +930,8 @@ static void bt_task(void *arg)
 
                 uint8_t bt_out[DS5_BT_OUTPUT_REPORT_SIZE];
                 build_bt_output(payload, DS5_USB_OUTPUT_PAYLOAD_LEN,
-                                ds5_next_output_seq(), bt_out);
+                                output_seq, bt_out);
+                output_seq = (output_seq + 1) & 0x0F;
                 bt_hid_host_send_output(bt_out, DS5_BT_OUTPUT_REPORT_SIZE);
 next_output_iter:;
             }

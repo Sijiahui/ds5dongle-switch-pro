@@ -3,7 +3,7 @@
   "version": "0.1.0-alpha.18",
   "private": true,
   "scripts": {
-    "test": "node --test tests/web.test.mjs tests/updates.test.mjs",
+    "test": "node --test tests/web.test.mjs tests/updates.test.mjs tests/r4.test.mjs",
     "test:browser": "node tests/browser.cjs"
   },
   "devDependencies": {

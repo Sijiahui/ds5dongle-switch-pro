@@ -1,46 +1,41 @@
-# DS5 Dongle · Switch Pro · NS2HD-A3
+# DualSense 接入 Switch 2 · BL616 接收器
 
-用 **LCTech BL616 接收器**把 DualSense / DualSense Edge 接到 Switch 2 底座。手柄通过蓝牙连接接收器，接收器通过 USB 连接主机。这个 Fork 基于 [infinitytom 的 r18](https://github.com/infinitytom/ds5dongle-switch-pro/tree/476da5e)，重点改进 Switch 2 震动、休眠唤醒和断线恢复。
+**A2-HS-R4 已在 Switch 2 底座实测通过主机识别、按键、双摇杆方向和游戏 HD 震动 2。** 使用 DualSense 通过蓝牙连接 BL616，接收器通过 USB 接入底座。实测组合为 LCTech BL616 兼容接收器、USB High-Speed、模式 6。其他板型与 DualSense Edge 需要单独验证。
 
-> **A3 是实验固件。** 已完成 LCTech BL616 Full-Speed 构建、协议回放和软件测试。Switch 2 注册、实际唤醒成功率、蓝牙稳定性与手感仍待实机验证。请先核对板型、引脚和分区，备份原厂固件并确认恢复方法。
+这次适配基于 [infinitytom 的 r18](https://github.com/infinitytom/ds5dongle-switch-pro/tree/476da5e)，重点是 Switch 2 的输入和震动。**模式 6 暂不提供麦克风、游戏声音或耳机输出。** 使用时请从主机或电视收听游戏声音。
 
-## 先选模式
+## 功能与实测范围
 
-| 想做什么 | 输出模式 | 手柄快捷键（同时按住 2 秒） |
-|---|---|---|
-| 在 Switch 2 上测试按键、体感、HD 震动 2 和 PS 键唤醒 | **6 · Pro 2**，无耳麦 | PS + Options + ↓ |
-| 使用传统 Switch Pro 协议，排查手柄识别问题 | **3 · Switch Pro**，无音频 | PS + Options + △ |
-| 测试耳机播放和麦克风输入 | **4 · Pro + USB 耳麦**，无 Pro 2 唤醒和 HD 震动 2 | PS + Options + ↑ |
+| 功能 | A2-HS-R4 的状态 |
+|---|---|
+| 主机识别和操作 | 修正 `0B/07`、`09/07` 应答。底座实测方向键、ABXY 和双摇杆可用 |
+| 摇杆方向 | 根据底座握手切换双杆 Y 轴。Switch 2 和 Windows 均已实测，上下方向正常，水平轴保持原映射 |
+| HD 震动 2 | 游戏可触发双侧震动。支持停止及单帧、双帧、三帧转译。不同游戏的波形还原程度可能不同 |
+| 体感 | 已实现 IMU 数据转换，电脑端已观察到三轴响应。游戏内方向与精度仍需专项验证 |
+| 麦克风和游戏音频 | 模式 6 未适配。模式 4 有独立 USB 耳麦实验实现，Switch 2 的音频路由仍待验证 |
+| 休眠唤醒、重连、延迟 | 已实现唤醒尝试和有限回连。实机成功率、端到端延迟与长时间稳定性仍待测量 |
 
-模式 4 和 6 需要切换使用。模式 4 提供独立 USB 音频接口，Switch 2 是否同时识别手柄和耳麦仍待验证。其他模式和组合键见下文。
+## 快速开始
 
-## 首次使用 Switch 2
+1. **确认版本。** 使用本仓库的 [High-Speed 构建](#构建和测试)，或确认接收器已运行 `NS2HD-A2-HS-R4`。上游在线更新源不提供本次适配。刷写前请确认板型、引脚、闪存布局、完整备份和恢复方式。仓库不含原厂镜像或私人配对数据。
+2. **配对。** 将接收器插到电脑，手柄关机后同时按住 **Create + PS**，直到蓝灯快速闪烁。首次配对完成后，按 PS 即可回连。若 PS 会启动原主机，先用组合键进入配对状态。
+3. **进入模式 6。** 手柄连上后，同时按住 **PS + Options + ↓** 约 2 秒。也可以在本地配置页选择 Switch 2 Pro 并保存。切换成功后接收器会重启，电脑上显示为 `057E:2069`。
+4. **连接底座。** 在 Switch 2 上开启「Pro 手柄的有线通信」，将接收器直接插到底座，按 PS 回连。需要注册时，在手柄界面按 L1 + R1。进入支持震动的游戏，分别检查两根摇杆和震动。
+5. **调节震动。** 插回电脑，使用 Python 3 和桌面 Chrome / Edge。Windows 双击 `start-config.cmd`，macOS / Linux 运行 `python3 web/serve.py`。点击「连接接收器」并授权，在「触觉强度」中选择 **1.00–2.00 倍**，保存并应用。实测使用 2.00 倍，升级会沿用已有配置。改变增益不会改变游戏发出的震动指令。
 
-1. **确认固件。** 从本仓库[构建 A3](#构建和测试)并按板型刷写。已刷入的用户可直接检查版本。上游 Releases 和配置页的在线更新源指向 infinitytom，下载上游 r18 或只更新网页都无法获得 A3。
-2. **配对手柄。** 将接收器插入电脑的数据 USB 口。首次配对时，同时按住手柄的 **PS + Create** 约 3 秒，直到灯条闪烁。已配对的手柄按 PS 重连即可。
-3. **打开配置页。** 安装 Python 3，使用桌面 Chrome 或 Edge。Windows 双击 `start-config.cmd`，macOS / Linux 在仓库根目录执行 `python3 web/serve.py` 并打开终端显示的本地地址。点击「连接接收器」，授权 USB 设备，确认固件标识包含 **`Pro-dev1 r18 NS2HD-A3`**。
-4. **选择「Switch 2 Pro」（模式 6）。** 切换会自动保存并重启，若浏览器提示，请重新授权。需要唤醒时，在「高级设置」打开「唤醒」，点击「保存并应用」。默认关闭。
-5. **先试振。** 在「体感与 HD 震动诊断」分别测试左侧、右侧和双侧，每次 600 毫秒后自动停止。这里可以检查手柄输出，游戏是否下发震动仍需单独测试。
-6. **接入底座。** 打开 Switch 2，开启「Pro 手柄的有线通信」，将接收器直接插入底座。按 PS 连接手柄，在主机的手柄注册界面按 L1 + R1，再进游戏检查按键、体感和震动。
-7. **测试唤醒。** 保持底座 USB 供电，让主机进入休眠，再按一次 PS。分别确认主机是否亮屏、恢复后能否操作。第一次使用或更换主机后，先在开机状态下完成注册，让接收器学习主机地址。
+按实体位置映射为 **○ → A、× → B、△ → X、□ → Y**。Create 对应 −，Options 对应 +，PS 对应 HOME，按下触摸板对应 Capture，静音键对应 C。L2/R2 作为数字 ZL/ZR 使用。
 
-使用模式 4 时，将耳机插入 DualSense 的 3.5 mm 接口，在电脑的声音设置中选择接收器作为播放和录音设备，分别检查左右声道和麦克风。
+## 常见问题
 
-## 这个 Fork 改了什么
-
-- **[A1](https://github.com/Sijiahui/ds5dongle-switch-pro/commit/626abec) · 唤醒和双频震动。** 模式 6 从 USB 注册请求学习最近一台主机的地址，在 USB 挂起后响应 PS 键或手柄重连，发送约 3 秒的 BLE 唤醒广播。模式 4 增加耳机输出。
-- **[A2](https://github.com/Sijiahui/ds5dongle-switch-pro/commit/340da75) · 短震动与重连。** 按 USB 到达时间分段合成左右两侧的高低频波形，减少短促震动被后续指令覆盖。修复连续休眠时遗漏重连请求的问题，恢复时重新提交 USB 读取。发生链路超时或符合条件的休眠断开后，分别等待 2、5、10 秒尝试回连，最多三次。
-- **[A3](https://github.com/Sijiahui/ds5dongle-switch-pro/commit/accfb54) · 缩短震动发送周期。** 模式 6 改用 142 字节的 DualSense 蓝牙 `0x32` 报告，每包 32 对采样，发送周期从 21.33 ms 缩短到 **10.67 ms**。在同一段[原装手柄抓包](https://github.com/ndeadly/switch2_controller_research/tree/a3306b473acff0d6844fb1e288883a3940df0baf/captures/usb)的 1 ms 调度模拟中，两版均覆盖 1,023 条有效更新，平均发送等待加包内播放偏移从 21.34 ms 降至 10.72 ms。该值不含无线传输、手柄内部缓冲及马达响应。
-
-## 遇到问题
-
-- **主机识别但按键无响应**，保持连接至少 35 秒，再插回电脑，在「连接诊断」点击「导出诊断」。参见 [r18 诊断步骤](docs/CONSOLE_R18_CN.md)。
-- **PS 键无法唤醒**，确认模式 6、唤醒开关、主机注册和底座持续供电。接收器断电或未收到 USB 挂起事件时，无法通过这条路径唤醒。
-- **试振正常但游戏无震动**，检查游戏震动设置及主机下发格式。若 A3 试振也断续，可用 [A2 源码](https://github.com/Sijiahui/ds5dongle-switch-pro/tree/340da75)构建对照版本。更多限制和测试步骤见 [NS2HD 指南](docs/NS2HD_CN.md)。
+- **电脑试振正常，游戏没有震动。** 先检查模式 6、主机和游戏里的震动设置。本地试振只验证接收器到手柄的输出。游戏发包和实际合成增益可通过底座诊断区分。
+- **主机识别但无输入，或方向异常。** 请在插入底座的前 30 秒内复现，满 35 秒后正常插回电脑，在「连接诊断」中导出数据。查看 [R4 诊断说明](docs/NS2HD_CN.md)。
+- **想用手柄插孔听游戏或语音。** 模式 6 没有 USB 音频端点。模式 4 可单独测试 USB 耳机播放和麦克风，切换后会离开 Pro 2 模式，不能同时使用 HD 震动 2。
+- **按 PS 没有唤醒主机。** 在高级设置打开唤醒并保存，先接已开机的主机完成注册。休眠期间底座需要持续供电。唤醒与手柄回连请分别记录。
+- 目前未验证主机的手柄固件更新流程。请勿将系统更新提示作为输入或震动是否正常的判据。
 
 ## 组合键切换与自动连接
 
-同时长按 **PS + Options + 下表按键 2 秒**，直接切换到指定模式：
+同时长按 **PS + Options + 下表按键 2 秒** 即可切换模式。
 
 | 按键 | 目标模式 |
 |---|---|
@@ -50,60 +45,52 @@
 | △ | Switch Pro |
 | 方向键 ↑ | Pro + USB 耳麦（模式 4） |
 | 方向键 → | Xbox + 音频 |
-| 方向键 ↓ | Pro 2（实验） |
+| 方向键 ↓ | Switch 2 Pro（模式 6） |
 
 仅按 PS + Options 不切换。一次只选一个目标；改变目标按键会重新计时。保存成功后自动重启，失败则保持原模式；选择当前模式不保存、不重启。再次触发前需松开 PS 和 Options；上电或输入中断后也需先松手。网页连接后可查看实际模式。
 
 网页打开、接收器重新插入或组合键切换后，自动连接已授权的配置接口。首次连接以及新的 USB 模式身份仍需点击连接按钮授权。多接收器时自动连接第一个可用接口，也可点击连接按钮手动选择。
 
-## 当前功能
+## 版本与开发
 
-| 功能 | 实现与限制 |
+| 版本 | 用途 |
 |---|---|
-| USB 模式 | DualSense / Edge / 自动、Xbox+音频（1209:db05）、Switch Pro、Pro+耳麦（057e:2009）、Pro 2 实验（057e:2069） |
-| 按键与摇杆 | Switch Pro 12 位摇杆、方向键、HOME、Capture、电量；两组按键映射 |
-| 体感 | 双方 IMU 单位与坐标系转换、DualSense 工厂校准、传统 Pro 每报告重复当前样本三次，Pro 2 使用原生 0x09 体感数据块 |
-| HD 震动 | 左右高低频参数解码 → 连续相位 3 kHz 波形 → 上游 DualSense 蓝牙触觉通道 |
-| 本地配置 | 控制台、实时按键/摇杆、电量/信号、自动保存重连、映射、音频电平测试和诊断导出 |
-| 手柄灯光 | 下方白灯数量表示电量，两侧灯条颜色表示实际 USB 模式；统一覆盖游戏颜色与玩家编号，见中文使用说明 |
-| USB 耳麦 | 模式 4 支持 48 kHz、16 位立体声播放和麦克风输入。手柄检测到耳机后才转发播放音频，单声道麦克风复制为左右声道 |
-| 停止处理 | 震动超时、禁用、USB 挂起/复位与手柄断线处理 |
+| **A2-HS-R4** | 当前实测版本。基于 A2 的 64 对采样输出，增加底座握手修复、双杆方向切换、多帧震动和诊断 |
+| [A3 历史源码](https://github.com/Sijiahui/ds5dongle-switch-pro/tree/445505b105b50fab637c4a822fc8345e8bea6454) | 实验性 `0x32` 短包，每包 32 对采样，约 10.67 ms。仍保留独立短包测试，当前 R4 不使用这条发送路径 |
+| [A2](https://github.com/Sijiahui/ds5dongle-switch-pro/tree/340da75) | 按 USB 时间戳分段合成震动，加入有限回连 |
+| [A1](https://github.com/Sijiahui/ds5dongle-switch-pro/tree/626abec) | 双频震动、唤醒实验及模式 4 耳机输出 |
 
-按实体位置映射：**○→A、×→B、△→X、□→Y**；Create→−、Options→+、PS→HOME、触摸板按下→Capture。L2/R2 转为数字 ZL/ZR，不保留模拟行程。
-
-传统 Switch Pro 使用每通道 4 字节震动编码。Pro 2 目前支持 HD 震动 2 的双频单帧和停止指令，多帧压缩格式尚未覆盖。普通强弱震动无法还原完整的频率信息，实际手感取决于手柄执行器。
-
-模式 6 将静音键映射为 C，DualSense Edge 可使用背键。普通 DualSense 未增加触摸板 GL/GR 映射。暂不支持 NFC/amiibo、红外、直接无线连接 Switch 或飞智手柄。需要自适应扳机和键鼠功能时请使用 DS/Edge 模式。
-
-协议参考：[DS5_Bridge Xbox 实现](https://github.com/SundayMoments/DS5_Bridge/tree/main/src/persona)。本分支使用独立 C 实现与 CherryUSB 传输层。
+当前发送周期约 21.33 ms，仅表示蓝牙触觉包的调度间隔。延迟测量还要考虑无线传输、手柄缓冲及马达响应。对比 A3 时可在独立目录检出历史版本，避免混用 32 对和 64 对采样的实现。
 
 ## 构建和测试
 
-[A2-HS 与 A3-HS 构建和离线验证记录](HS-release/README.md) 包含本次镜像的 SHA-256 和模拟 ROM 测试结果。
+使用 [专用 Bouffalo SDK](https://github.com/sqlCRT/bouffalo_sdk/tree/b3532953322194233f80436701e7fb6bb4ad8275) 和 T-Head RISC-V 工具链。先按[构建说明](docs/SWITCH_PRO_CN.md#构建)准备环境。构建脚本默认使用 Full-Speed，复现实测请显式指定 `hs`。以下命令只编译。
 
-[Windows 实机测试工具与 4DS 记录](hil/README.md) · [A2、A3 引脚与 USB 兼容性核对](hil/compatibility.md)。Haute42 3.27 的原厂读回与应用镜像比对已完成，实验固件仍待该板实测。
+**Windows · cmd**
 
-使用 [专用 Bouffalo SDK](https://github.com/sqlCRT/bouffalo_sdk/tree/b3532953322194233f80436701e7fb6bb4ad8275) 和 T-Head RISC-V 工具链。Windows 参考[构建与刷写说明](docs/SWITCH_PRO_CN.md#构建)。macOS 将 SDK 放在仓库同级的 `bouffalo_sdk` 目录，准备好工具链、CMake 和 GNU Make 4 后，在仓库根目录运行：
-
-```sh
-CMAKE_POLICY_VERSION_MINIMUM=3.5 BOARD_TYPE=lctech616 USB_SPEED=fs bash build_macos.sh build
+```bat
+set BOARD_TYPE=lctech616
+set USB_SPEED=hs
+call build_windows.bat build
 ```
 
-固件输出到 `firmware/lctech616/ds5dongle-lctech616.bin`。该命令只构建，不会刷写。以下软件测试无需连接手柄：
+**macOS**（同级目录放置 `bouffalo_sdk`，安装 CMake 和 GNU Make 4）
 
 ```sh
-# 配置协议与网页测试
+CMAKE_POLICY_VERSION_MINIMUM=3.5 BOARD_TYPE=lctech616 USB_SPEED=hs bash build_macos.sh build
+```
+
+主固件生成在 `firmware/lctech616/ds5dongle-lctech616-hs.bin`。历史 [HS 构建记录](HS-release/README.md) 中的 A2/A3 校验值和刷写白名单仅适用于当时的版本。请勿使用旧版白名单刷入 R4。
+
+**离线回归**（Node.js、Python 3、C 编译器）
+
+```sh
 npm ci
 npm test
-
-# 协议核心测试（Linux/macOS，需 C 编译器）
 sh tests/ns2-test.sh
-mkdir -p build-tests
-cc -std=c11 -Wall -Wextra -Werror -Isrc tests/switch_pro_test.c src/switch_pro.c src/switch_usb.c -lm -o build-tests/switch-pro-test
-./build-tests/switch-pro-test
 ```
 
-Windows 可运行 `tests\run-native.cmd`（Visual Studio C++ Build Tools）。浏览器回归使用 Playwright 和模拟 WebHID，不能替代实机测试。
+[固件诊断与实机记录](docs/NS2HD_CN.md) · [Windows 硬件测试](hil/README.md) · [板型核对](hil/compatibility.md) · [上游文档](README_UPSTREAM.md)
 
 ## 上游版本记录
 
@@ -159,6 +146,7 @@ Windows 可运行 `tests\run-native.cmd`（Visual Studio C++ Build Tools）。�
 ## 致谢与许可
 
 - [infinitytom/ds5dongle-switch-pro](https://github.com/infinitytom/ds5dongle-switch-pro) 提供 Switch Pro、Pro 2 和本地配置基础。
+- [PicoSwitch2](https://github.com/notsosaelin/PicoSwitch2/tree/v1.3.0) 提供 Switch 2 握手与应答参考。
 - [sqlCRT/ds5dongle-bl618-opensource](https://github.com/sqlCRT/ds5dongle-bl618-opensource)：本分支基于其蓝牙、USB、音频与触觉实现。
 - [awalol/DS5Dongle](https://github.com/awalol/DS5Dongle)：上游原始移植来源。
 - [Nintendo Switch Reverse Engineering](https://github.com/dekuNukem/Nintendo_Switch_Reverse_Engineering)：公开协议研究。
@@ -169,4 +157,4 @@ Windows 可运行 `tests\run-native.cmd`（Visual Studio C++ Build Tools）。�
 
 ---
 
-**English:** NS2HD-A3 is an experimental LCTech BL616 fork for DualSense and DualSense Edge. Mode 6 adds Switch 2 wake attempts and single-frame HD Rumble 2 translation with a 10.67 ms packet interval. Mode 4 provides separate USB headset audio. Switch 2 compatibility and end-to-end latency still need hardware testing. See the [NS2HD guide](docs/NS2HD_CN.md).
+**English** — A2-HS-R4 connects a DualSense to a Switch 2 dock through a BL616 USB High-Speed receiver. Console recognition, buttons, stick directions and in-game haptics were tested on hardware. Mode 6 does not expose game audio or microphone endpoints. Mode 4 is a separate experimental USB headset mode. See the [hardware notes](docs/NS2HD_CN.md).

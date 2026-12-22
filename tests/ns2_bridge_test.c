@@ -124,11 +124,11 @@ int main(void)
     ns2_take(&q,&w,420000);
     assert(w.count==3 && ns2_at(&w,414000)-ns2_at(&w,410000)==12);
     ns2_render(&w,&s,1,samples);
-    for(unsigned i=0;i<32;i++){
-        if (i<2 || i>=14) assert(!samples[i*2]);
+    for(unsigned i=0;i<64;i++){
+        if (i<34 || i>=46) assert(!samples[i*2]);
         assert(!samples[i*2+1]);
     }
-    assert(samples[3*2]);
+    assert(samples[35*2]);
     /* Saturation: newest stop wins, stale pulses cannot reappear. */
     p[1]=0x50;
     for (unsigned i=0;i<100;i++) assert(ns2_push(&q,p,42,422000+4000*i));
@@ -140,8 +140,8 @@ int main(void)
     p[1]=0x50;
     uint64_t t=(UINT64_C(1)<<32)*1000-2000;
     assert(ns2_push(&q,p,42,t));
-    ns2_take(&q,&w,t+8000);ns2_render(&w,&s,1,samples);
-    assert(samples[40] || samples[42]);
+    ns2_take(&q,&w,t+16000);ns2_render(&w,&s,1,samples);
+    assert(samples[100] || samples[102]);
     ns2_take(&q,&w,t+280000);ns2_render(&w,&s,1,samples);
     for(unsigned i=0;i<128;i++) assert(!samples[i]);
     ns2_test_tone(&s,2,500);

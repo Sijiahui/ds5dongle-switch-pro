@@ -31,9 +31,19 @@ static struct ns2_slots hd2;
 #include "switch_test.h"
 #include "firmware_update.h"
 #include "host_trace.h"
+#include "pro2_trace.h"
+#include "pro2_diag.h"
+#include "pro2_hd.h"
+static struct hd_stats hd_log;
+static struct p2_diag p2_io;
 
 static struct host_trace host_trace;
-static uint8_t saved_host_trace[HOST_TRACE_SIZE];
+static uint8_t saved_host_trace[5*HOST_TRACE_SIZE];
+static struct p2_trace p2_log;
+static inline uint32_t trace_ms(void)
+{
+    return (uint32_t)(bflb_mtimer_get_time_us()/1000)-host_trace.started;
+}
 
 /* Latched at enumeration: changing saved settings requires a reboot. */
 static bool current_switch_mode;
@@ -86,6 +96,7 @@ typedef struct {
     uint8_t bytes[PRO2_COMMAND_MAX];
     uint32_t len;
     uint32_t generation;
+    uint32_t trace_id;
 } pro_output_entry_t;
 static struct switch_pro pro;
 static uint8_t pro_mac[6];
@@ -136,10 +147,24 @@ void usb_gamepad_switch_render(uint32_t ms, float gain, int8_t *stereo, unsigned
     if (!ready) snapshot.vibration = false;
     for (unsigned c=0;c<2;c++) memcpy(snapshot.motor[c].phase, phases[c], sizeof(phases[c]));
     if (current_pro2_mode && !testing) {
-        if (ready && pro2_enabled && frames==NS2_PAIRS)
+        if (ready && pro2_enabled && frames==NS2_PAIRS) {
             ns2_render(&window,&snapshot,gain,stereo);
-        else memset(stereo,0,2*frames);
-    } else switch_pro_render(&snapshot, ms, gain, stereo, frames);
+            struct hd_levels levels=hd_levels_of(stereo,frames);
+            taskENTER_CRITICAL();
+            if(levels.peak[0])p2_count(p2_io.b+50);
+            if(levels.peak[1])p2_count(p2_io.b+52);
+            hd_rendered(&hd_log,&levels,gain,0);
+            taskEXIT_CRITICAL();
+        } else memset(stereo,0,2*frames);
+    } else {
+        switch_pro_render(&snapshot, ms, gain, stereo, frames);
+        if(current_pro2_mode && testing && ready) {
+            struct hd_levels levels=hd_levels_of(stereo,frames);
+            taskENTER_CRITICAL();
+            hd_rendered(&hd_log,&levels,gain,1);
+            taskEXIT_CRITICAL();
+        }
+    }
     for (unsigned c=0;c<2;c++) memcpy(phases[c], snapshot.motor[c].phase, sizeof(phases[c]));
 }
 
@@ -153,7 +178,9 @@ static void pro_receive_isr(const uint8_t *data, uint32_t len)
     ++pro_output_count;
     host_trace_command(&host_trace,data,len);
     if(len>=10 && data[0]==0x10) { ++host_rumble_packets;host_rumble_ms=(uint32_t)(bflb_mtimer_get_time_us()/1000); }
-    xQueueSendFromISR(pro_output_queue, &item, NULL);
+    if(current_pro2_mode)item.trace_id=p2_received(&p2_log,data,len,trace_ms());
+    if(xQueueSendFromISR(pro_output_queue, &item, NULL)!=pdTRUE && item.trace_id)
+        p2_mark(&p2_log,item.trace_id,P2_DROPPED,0,trace_ms());
 }
 static void xbox_receive_isr(const uint8_t *data, uint32_t len);
 static void pro2_receive_rumble_isr(const uint8_t *data, uint32_t len);
@@ -192,14 +219,22 @@ static void pro2_bulk_try_send(void)
     /* Submit the complete USB transfer. At HS, splitting an 80/96-byte
      * reply at 64 emits a short packet and prematurely ends the host read. */
     pro2_bulk_busy=true;
-    if(usbd_ep_start_write(0,PRO2_BULK_IN,pro2_bulk_reply+pro2_reply_offset,n)<0) pro2_bulk_busy=false;
+    p2_mark(&p2_log,p2_log.active,P2_SUBMITTED,0,trace_ms());
+    if(usbd_ep_start_write(0,PRO2_BULK_IN,pro2_bulk_reply+pro2_reply_offset,n)<0) {
+        pro2_bulk_busy=false;
+        p2_mark(&p2_log,p2_log.active,P2_RETRY,0,trace_ms());
+    }
 }
 static void pro2_bulk_in_handler(uint8_t busid,uint8_t ep,uint32_t nbytes)
 {
     (void)busid;(void)ep;
     if (!usb_configured || !pro2_bulk_busy) return;
     pro2_reply_offset+=nbytes;
-    if(pro2_reply_len && pro2_reply_offset>=pro2_reply_len) ++pro_reply_count;
+    if(pro2_reply_len && pro2_reply_offset>=pro2_reply_len) {
+        ++pro_reply_count;
+        p2_mark(&p2_log,p2_log.active,P2_COMPLETE,0,trace_ms());
+        p2_log.active=0;
+    }
     pro2_bulk_busy=false;pro2_bulk_try_send();
 }
 static void pro2_bulk_out_handler(uint8_t busid,uint8_t ep,uint32_t nbytes)
@@ -225,6 +260,12 @@ static void pro2_bulk_out_handler(uint8_t busid,uint8_t ep,uint32_t nbytes)
 #define FIRMWARE_VERSION "M0S-DS5 3.5"
 #else
 #define FIRMWARE_VERSION "BL618-DS5 3.5"
+#endif
+
+#ifdef FORCE_FS_MODE
+#define PRO2_BUILD_ID FIRMWARE_VERSION " Pro-dev1 r18 NS2HD-A2-FS-R4"
+#else
+#define PRO2_BUILD_ID FIRMWARE_VERSION " Pro-dev1 r18 NS2HD-A2-HS-R4"
 #endif
 
 #define USBD_MAX_POWER      250
@@ -845,7 +886,13 @@ static void pro2_receive_rumble_isr(const uint8_t *data,uint32_t len)
     ++pro_output_count;
     uint64_t stamp=bflb_mtimer_get_time_us();
     uint32_t ms=(uint32_t)(stamp/1000);
-    if ((pro2.features & 0x20) && ns2_push(&hd2,data,len,stamp)) {
+    bool enabled=(pro2.features & 0x20)!=0;
+    unsigned lost=0,replaced=0;
+    bool accepted=enabled && ns2_enqueue(&hd2,data,len,stamp,&lost,&replaced);
+    p2_haptic(&p2_io,data,len,enabled,accepted,lost!=0);
+    hd_packet(&hd_log,data,len,enabled,accepted);
+    hd_add(hd_log.b+48,lost);hd_add(hd_log.b+50,replaced);
+    if (accepted) {
         ++host_rumble_packets;
         host_rumble_ms=ms;
     }
@@ -905,6 +952,7 @@ static void try_send_pending(void)
             ep_in_busy = false;
         } else {
             ++input_sent_count;
+            if(current_pro2_mode)p2_submitted(&p2_io,usb_in_buf);
             if (reply) { ++pro_reply_count; pro_reply_tail = (pro_reply_tail + 1) % 16; }
             else pending_active = false;
         }
@@ -955,6 +1003,7 @@ static void usbd_event_handler(uint8_t busid, uint8_t event)
 {
     switch (event) {
     case USBD_EVENT_CONFIGURED:
+        if(current_pro2_mode)p2_event_log(&p2_log,P2_CONFIG,trace_ms());
         usb_configured = true;
         host_trace.bytes[4]|=1;
         ep_in_busy = false;
@@ -973,6 +1022,7 @@ static void usbd_event_handler(uint8_t busid, uint8_t event)
             hook_configured();
         break;
     case USBD_EVENT_RESET:
+        if(current_pro2_mode)p2_event_log(&p2_log,P2_RESET,trace_ms());
         local_test.pattern=0;local_test_pending=false;++local_test_epoch;
         xbox_stop_rumble_isr();
         usb_configured = false;
@@ -996,6 +1046,7 @@ static void usbd_event_handler(uint8_t busid, uint8_t event)
         LOG_INF("[USB-EVT] RESET — host detected device, bus reset sent\n");
         break;
     case USBD_EVENT_SUSPEND:
+        if(current_pro2_mode)p2_event_log(&p2_log,P2_SUSPEND,trace_ms());
         hd2=(struct ns2_slots){0};
         local_test.pattern=0;local_test_pending=false;++local_test_epoch;
         xbox_stop_rumble_isr();
@@ -1009,6 +1060,7 @@ static void usbd_event_handler(uint8_t busid, uint8_t event)
             hook_suspend();
         break;
     case USBD_EVENT_RESUME:
+        if(current_pro2_mode)p2_event_log(&p2_log,P2_RESUME,trace_ms());
         usb_configured = true;
         ep_in_busy = false;
         kbd_ep_busy = false;
@@ -1022,6 +1074,7 @@ static void usbd_event_handler(uint8_t busid, uint8_t event)
         LOG_INF("[USB-EVT] CONNECTED (VBUS detected)\n");
         break;
     case USBD_EVENT_DISCONNECTED:
+        if(current_pro2_mode)p2_event_log(&p2_log,P2_DISCONNECT,trace_ms());
         if(current_pro2_mode) pro2_cancel_io();
         usb_audio_stop();
         usb_audio_mic_stop();
@@ -1066,9 +1119,11 @@ void usb_gamepad_process_deferred(void)
     if(firmware_update_process()) { usb_gamepad_reboot();return; }
     if(firmware_update_busy())return;
     if (usb_configured) usb_audio_retry(0);
-    if((current_switch_mode || current_pro2_mode) && usb_configured && host_trace.bytes[3] &&
+    if(((current_switch_mode && usb_configured) || (current_pro2_mode && (usb_configured || p2_log.sequence))) && host_trace.bytes[3] &&
        host_trace_due(&host_trace,(uint32_t)(bflb_mtimer_get_time_us()/1000))) {
-        uint8_t snapshot[HOST_TRACE_SIZE];
+        static uint8_t snapshot[5*HOST_TRACE_SIZE];
+        memset(snapshot,0,sizeof(snapshot));
+        unsigned size=current_pro2_mode?sizeof(snapshot):HOST_TRACE_SIZE;
         taskENTER_CRITICAL();
         host_trace.bytes[5]=bt_hid_host_get_state()==BT_HID_STATE_CONNECTED;
         host_trace.bytes[6]=current_pro2_mode?pro2.mode:pro.mode;
@@ -1079,10 +1134,26 @@ void usb_gamepad_process_deferred(void)
         ds5_write_le32(host_trace.bytes+20,sensor_samples);
         memcpy(host_trace.bytes+48,pro.ds,10);
         ds5_write_le32(host_trace.bytes+58,(uint32_t)(bflb_mtimer_get_time_us()/1000)-host_trace.started);
-        memcpy(snapshot,host_trace.bytes,sizeof(snapshot));++host_trace.saves;
+        memcpy(snapshot,host_trace.bytes,HOST_TRACE_SIZE);
+        if(current_pro2_mode) {
+            p2_snapshot(&p2_log,snapshot+HOST_TRACE_SIZE,usb_configured,pro2.features);
+            p2_follow_snapshot(&p2_log,snapshot+2*HOST_TRACE_SIZE);
+            p2_diag_snapshot(&p2_io,&p2_log,snapshot+3*HOST_TRACE_SIZE,pro2.mask,
+                             audio_haptic_packets_sent(),audio_haptic_packets_failed());
+            hd_snapshot(&hd_log,snapshot+4*HOST_TRACE_SIZE,config_get()->haptics_gain,
+                        pro2.usb_initialized,pro2.native_y,pro2.features);
+        }
         taskEXIT_CRITICAL();
-        if(!bt_settings_set_bin("host_trace",snapshot,sizeof(snapshot)))
-            memcpy(saved_host_trace,snapshot,sizeof(snapshot));
+        if(!host_trace.pc) {
+            int ok=!bt_settings_set_bin("host_trace",snapshot,size);
+            host_trace_saved(&host_trace,(uint32_t)(bflb_mtimer_get_time_us()/1000),ok);
+            if(!ok)p2_inc(p2_log.meta+13);
+            else {
+                taskENTER_CRITICAL();
+                memcpy(saved_host_trace,snapshot,sizeof(snapshot));
+                taskEXIT_CRITICAL();
+            }
+        }
     }
     if(local_test_pending) {
         uint8_t pattern;uint16_t duration;uint32_t generation;
@@ -1113,6 +1184,9 @@ void usb_gamepad_process_deferred(void)
             if(item.generation==pro_generation) {
                 pro2_reply_offset=0;
                 pro2_reply_len=pro2_command(&pro2,item.bytes,item.len,pro2_bulk_reply);
+                p2_changed(&p2_io,item.bytes,item.len,pro2_reply_len,pro2.features,trace_ms());
+                p2_log.active=pro2_reply_len?item.trace_id:0;
+                p2_mark(&p2_log,item.trace_id,pro2_reply_len?P2_READY:P2_NO_REPLY,pro2_reply_len,trace_ms());
                 if (!(pro2.features & 0x20)) hd2=(struct ns2_slots){0};
                 if (pro2_reply_len) usb_wake_learn(item.bytes,item.len);
                 if(pro2.calibration_dirty) {
@@ -1226,9 +1300,13 @@ int usb_gamepad_init(usb_gamepad_output_cb_t output_cb)
     current_pro2_mode = current_usb_mode == PRO2_MODE;
     current_switch_mic = config_controller_mode() == 4;
     host_trace_init(&host_trace,current_usb_mode,(uint32_t)(bflb_mtimer_get_time_us()/1000));
+    memset(&p2_log,0,sizeof(p2_log));memset(&hd_log,0,sizeof(hd_log));
+    memset(&p2_io,0,sizeof(p2_io));p2_io.b[4]=3;
+    memset(saved_host_trace,0,sizeof(saved_host_trace));
     size_t trace_size=0;
     if(bt_settings_get_bin("host_trace",saved_host_trace,sizeof(saved_host_trace),&trace_size) ||
-       trace_size!=sizeof(saved_host_trace))memset(saved_host_trace,0,sizeof(saved_host_trace));
+       (trace_size!=HOST_TRACE_SIZE && trace_size!=2*HOST_TRACE_SIZE && trace_size!=3*HOST_TRACE_SIZE && trace_size!=4*HOST_TRACE_SIZE && trace_size!=sizeof(saved_host_trace)))
+        memset(saved_host_trace,0,sizeof(saved_host_trace));
     if (current_switch_mode || current_pro2_mode) {
         uint8_t chip[8]; bflb_efuse_get_chipid(chip);
         memcpy(pro_mac, chip, 6); pro_mac[0] = (pro_mac[0] | 2) & 0xfe;
@@ -1468,8 +1546,10 @@ int usb_gamepad_send_raw_input(const uint8_t *payload)
         switch_pro_input(&pro, payload);
         if (bt_hid_host_get_cached_feature(0x05, &cal, &cal_len))
             switch_pro_calibration(&pro, cal, cal_len);
-        if(current_pro2_mode && bt_hid_host_get_state()==BT_HID_STATE_CONNECTED)
+        if(current_pro2_mode && bt_hid_host_get_state()==BT_HID_STATE_CONNECTED) {
+            p2_raw(&p2_io,pro.ds);
             pro2_input(&pro2,&pro,bt_hid_host_is_dse(),(uint32_t)bflb_mtimer_get_time_us());
+        }
         taskEXIT_CRITICAL();
         return 0;
     }
@@ -1664,7 +1744,7 @@ void usbd_hid_get_report(uint8_t busid, uint8_t intf, uint8_t report_id,
     }
 
     /* Dongle config reports 0xF6-0xF9 */
-    if (is_dongle_cmd(report_id)) {
+    if (is_dongle_cmd(report_id) || (current_pro2_mode && (report_id==0xFD || report_id==0xFE || report_id==0xF5 || report_id==0xF4 || report_id==0xF3))) {
         host_trace.pc=1;
         feature_resp_buf[0] = report_id;
 
@@ -1678,10 +1758,10 @@ void usbd_hid_get_report(uint8_t busid, uint8_t intf, uint8_t report_id,
             *len  = 1 + cfg_len;
             LOG_INF("[USB] GET_REPORT(0xF7) → config %u bytes\n", cfg_len);
         } else if (report_id == 0xF8) {
-            uint16_t ver_len = strlen(FIRMWARE_VERSION " Pro-dev1 r18 NS2HD-A3");
+            uint16_t ver_len = strlen(PRO2_BUILD_ID);
             if (ver_len > FEATURE_DATA_MAX)
                 ver_len = FEATURE_DATA_MAX;
-            memcpy(feature_resp_buf + 1, FIRMWARE_VERSION " Pro-dev1 r18 NS2HD-A3", ver_len);
+            memcpy(feature_resp_buf + 1, PRO2_BUILD_ID, ver_len);
             *data = feature_resp_buf;
             *len  = 1 + ver_len;
             LOG_INF("[USB] GET_REPORT(0xF8) → firmware version\n");
@@ -1765,8 +1845,16 @@ void usbd_hid_get_report(uint8_t busid, uint8_t intf, uint8_t report_id,
             ds5_write_le32(p+53,local_test_requests);ds5_write_le32(p+57,pro_output_count);
             uint16_t remain=(uint16_t)switch_test_remaining(&local_test,now);p[61]=(uint8_t)remain;p[62]=(uint8_t)(remain>>8);
             *data=feature_resp_buf;*len=64;
-        } else if (report_id == 0xFC) {
-            memcpy(feature_resp_buf+1,saved_host_trace,HOST_TRACE_SIZE);
+        } else if (report_id == 0xF3 || report_id == 0xF4) {
+            if(report_id==0xF4)memcpy(feature_resp_buf+1,saved_host_trace+4*HOST_TRACE_SIZE,HOST_TRACE_SIZE);
+            else hd_snapshot(&hd_log,feature_resp_buf+1,config_get()->haptics_gain,
+                             pro2.usb_initialized,pro2.native_y,pro2.features);
+            *data=feature_resp_buf;*len=64;
+        } else if (report_id == 0xF5) {
+            memcpy(feature_resp_buf+1,saved_host_trace+3*HOST_TRACE_SIZE,HOST_TRACE_SIZE);
+            *data=feature_resp_buf;*len=64;
+        } else if (report_id >= 0xFC && report_id <= 0xFE) {
+            memcpy(feature_resp_buf+1,saved_host_trace+(report_id-0xFC)*HOST_TRACE_SIZE,HOST_TRACE_SIZE);
             *data=feature_resp_buf;*len=64;
         } else if (report_id == 0xFB) {
             feature_resp_buf[0] = 0xFB;
