@@ -104,7 +104,7 @@ sh tests/ns2-test.sh
 **alpha.17 / r17（版本选择与历史升级回补）**。在「软件更新」中选择已发布版本，可重刷当前固件或确认后回退；配置工具独立保持新版。12 个历史 Release 已更新配置工具，其中 r16 之前的固件增加 `u1` USB 升级回补，保留各自原有功能与原始附件备份。原始旧固件首次仍需手动刷入支持升级的版本；软件验证通过，真实刷写、启动切换和断电恢复仍待实机验收。参见 [更新说明](docs/UPDATES_CN.md)。
 
 - `ds5dongle-switch-pro-lctech616-fs-*.zip`：LCTech BL616 Full-Speed 实验固件、boot2、分区文件、刷机说明与校验值。
-- `ds5dongle-local-config-*.zip`：电脑离线配置工具，包含赞赏码，不依赖在线配置网站。
+- `ds5dongle-local-config-*.zip`：电脑离线配置工具，不依赖在线配置网站。
 - 发布页的 Source code：与该版本对应的完整项目源码。
 
 上游本地配置需要 **Python 3 + 桌面 Chrome / Edge**。解压配置工具后双击 `start-config.cmd`，点击「连接接收器」，选择 USB 接收器。Linux/macOS 可执行 `python3 web/serve.py`。
@@ -136,14 +136,6 @@ sh tests/ns2-test.sh
 **alpha.8 / r7（龙神体感修复）**：已在 r6 实机复现龙神 HD 初始化的 `80 05` 被错误解释为退出完整报告，从 `0x30` 变成不含 IMU 的 `0x3F`。r7 保留完整报告和 IMU 状态，并新增连接诊断页的实时体感与限时 HD 试振。此修复适用于纯 Pro / Pro+麦克风；Pro 2 继续为实验协议，不代表完整 HD Rumble 2。需要刷入 r7，重新在龙神选择当前 SDL 设备后进游戏验证，不能只更新网页。
 
 </details>
-
-## 支持上游开发
-
-如果上游项目对你有帮助，欢迎 Star 或自愿赞赏，支持后续开发和硬件测试。赞赏不影响功能使用。
-
-<img src="web/assets/alipay-donate.jpg" alt="支付宝赞赏码，收款名称 infinitytom(*昊)" width="240">
-
-支付宝收款名称：**infinitytom(*昊)**。这是上游作者的赞赏码；上游项目的贡献与权利仍归各自作者。
 
 ## 致谢与许可
 

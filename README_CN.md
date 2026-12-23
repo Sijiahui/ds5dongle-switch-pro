@@ -1,6 +1,6 @@
 # DS5Dongle BL618
 
-> 此文件保留上游中文文档。Switch Pro 实验分支、本地配置和本分支赞赏入口请看 [当前 README](README.md) 与 [使用说明](docs/SWITCH_PRO_CN.md)。
+> 此文件保留上游中文文档。Switch Pro 实验分支和本地配置请看 [当前 README](README.md) 与 [使用说明](docs/SWITCH_PRO_CN.md)。
 
 基于 BL616/BL618 的 DualSense 无线手柄适配器。将 DualSense / DualSense Edge 手柄通过蓝牙经典（BR/EDR）HID 连接到 BL616/BL618，再通过 USB HID 透传给主机，主机端呈现为标准有线 DualSense（VID 054C / PID 0CE6）或 DualSense Edge（PID 0DF2）。Steam、SDL、PS Remote Play 等均可直接识别。
 
