@@ -7,7 +7,7 @@ function log(event,data) {
   console.log(line)
 }
 async function main(){
-  const {decodeHostTrace,decodePro2Trace,decodeFollowTrace,decodeGameTrace,decodeHdTrace}=await import('../web/config.js')
+  const {decodeWakeTrace,decodeHostTrace,decodePro2Trace,decodeFollowTrace,decodeGameTrace,decodeHdTrace}=await import('../web/config.js')
   const ds=H.devices().filter(d=>d.vendorId===0x057e&&d.productId===0x2069&&d.usagePage===0xff00&&d.usage===1)
   log('057e:2069 count',ds.length)
   if(ds.length!==1)throw Error('Expected one adapter in mode 6')
@@ -26,12 +26,13 @@ async function main(){
     }
     const version=get(248).toString().split('\0')[0]
     log('firmware',version)
+    if(version.endsWith('A2-HS-R5'))log('ns2Wake',decodeWakeTrace(get(252)))
     trace(252,decodeHostTrace)
-    if(/A2-HS-R[1234]/.test(version)){
+    if(/A2-HS-R[12345]/.test(version)){
       const fd=trace(253,decodePro2Trace)
-      if(/A2-HS-R[234]/.test(version))trace(254,b=>decodeFollowTrace(b,fd))
-      if(/A2-HS-R[34]/.test(version))trace(245,b=>decodeGameTrace(b,fd))
-      if(version.includes('A2-HS-R4')){
+      if(/A2-HS-R[2345]/.test(version))trace(254,b=>decodeFollowTrace(b,fd))
+      if(/A2-HS-R[345]/.test(version))trace(245,b=>decodeGameTrace(b,fd))
+      if(/A2-HS-R[45]/.test(version)){
         trace(244,decodeHdTrace)
         const live=decodeHdTrace(get(243))
         if(!live)throw Error('Invalid F3')

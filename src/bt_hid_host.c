@@ -2291,6 +2291,22 @@ void bt_hid_host_radio_wake(void)
     LOG_INF("[BT] Radio wake — page/inquiry scan re-enabled\n");
 }
 
+/* The stack advertises the default LE identity. Use the same six wire
+ * bytes in USB device info and pairing, without changing the radio address. */
+bool bt_ns2_identity(uint8_t addr[6])
+{
+    bt_addr_le_t id={0};
+    size_t count=1;
+    bt_id_get(&id,&count);
+    if (!count) return false;
+    if (id.type==BT_ADDR_LE_PUBLIC && bt_get_local_public_address(&id)) return false;
+    uint8_t any=0,all=255;
+    for(unsigned i=0;i<6;i++){any|=id.a.val[i];all&=id.a.val[i];}
+    if(!any || all==255) return false;
+    memcpy(addr,id.a.val,6);
+    return true;
+}
+
 /* Only used during a bounded Pro2 wake attempt. Keep the Classic HID link. */
 int bt_ns2_advertise(const uint8_t *manufacturer)
 {

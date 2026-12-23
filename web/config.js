@@ -137,3 +137,11 @@ export function decodeHdTrace(b){
     rejectedBlockHeaders:Array.from(b.slice(32,48)),overflow:u(48),superseded:u(50),
     hostWindows:u(52),localWindows:u(54),features:b[62]};
 }
+
+// R5 only. FC byte 62 is independent of the previous R4 host snapshot.
+export function decodeWakeTrace(bytes) {
+  if(bytes.length!==63) return null;
+  const value=bytes[62];
+  const results=['none','missing-address','started-suspend','start-failed','started-usb-loss'];
+  return {enabled:!!(value&128),addressKnown:!!(value&64),lastAttempt:results[value&63]??'unknown'};
+}

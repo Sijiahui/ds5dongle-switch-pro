@@ -28,7 +28,7 @@ static inline bool ns2_learn(uint8_t addr[6], const uint8_t *p, unsigned len)
 static inline void ns2_manufacturer(uint8_t out[26], const uint8_t addr[6])
 {
     static const uint8_t data[26] = {
-        0x53,5,1,0,3,0x7e,5,0x66,0x20,0,1,0x81,
+        0x53,5,1,0,3,0x7e,5,0x69,0x20,0,1,0x81,
         0,0,0,0,0,0,0x0f
     };
     memcpy(out, data, sizeof(data));

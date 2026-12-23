@@ -36,3 +36,14 @@ test('F4 separates host gain from local testing and rejects legacy data',()=>{
   assert.deepEqual(d.lastRejected,{length:64,formats:[9,5]});
   assert.equal(decodeHdTrace(b.slice(1)),null);
 });
+test('R5 wake status is readable without a saved host session',async()=>{
+  const {decodeWakeTrace}=await import('../web/config.js');
+  const b=Buffer.alloc(63);
+  assert.equal(decodeWakeTrace(b.subarray(1)),null);
+  for(const [code,name] of ['none','missing-address','started-suspend','start-failed','started-usb-loss'].entries()){
+    b[62]=192+code;
+    assert.deepEqual(decodeWakeTrace(b),{enabled:true,addressKnown:true,lastAttempt:name});
+  }
+  b[62]=0;
+  assert.deepEqual(decodeWakeTrace(b),{enabled:false,addressKnown:false,lastAttempt:'none'});
+});

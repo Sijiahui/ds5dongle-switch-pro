@@ -263,9 +263,9 @@ static void pro2_bulk_out_handler(uint8_t busid,uint8_t ep,uint32_t nbytes)
 #endif
 
 #ifdef FORCE_FS_MODE
-#define PRO2_BUILD_ID FIRMWARE_VERSION " Pro-dev1 r18 NS2HD-A2-FS-R4"
+#define PRO2_BUILD_ID FIRMWARE_VERSION " Pro-dev1 r18 NS2HD-A2-FS-R5"
 #else
-#define PRO2_BUILD_ID FIRMWARE_VERSION " Pro-dev1 r18 NS2HD-A2-HS-R4"
+#define PRO2_BUILD_ID FIRMWARE_VERSION " Pro-dev1 r18 NS2HD-A2-HS-R5"
 #endif
 
 #define USBD_MAX_POWER      250
@@ -1022,6 +1022,7 @@ static void usbd_event_handler(uint8_t busid, uint8_t event)
             hook_configured();
         break;
     case USBD_EVENT_RESET:
+        if(current_pro2_mode) usb_wake_on_loss();
         if(current_pro2_mode)p2_event_log(&p2_log,P2_RESET,trace_ms());
         local_test.pattern=0;local_test_pending=false;++local_test_epoch;
         xbox_stop_rumble_isr();
@@ -1074,6 +1075,7 @@ static void usbd_event_handler(uint8_t busid, uint8_t event)
         LOG_INF("[USB-EVT] CONNECTED (VBUS detected)\n");
         break;
     case USBD_EVENT_DISCONNECTED:
+        if(current_pro2_mode) usb_wake_on_loss();
         if(current_pro2_mode)p2_event_log(&p2_log,P2_DISCONNECT,trace_ms());
         if(current_pro2_mode) pro2_cancel_io();
         usb_audio_stop();
@@ -1310,6 +1312,8 @@ int usb_gamepad_init(usb_gamepad_output_cb_t output_cb)
     if (current_switch_mode || current_pro2_mode) {
         uint8_t chip[8]; bflb_efuse_get_chipid(chip);
         memcpy(pro_mac, chip, 6); pro_mac[0] = (pro_mac[0] | 2) & 0xfe;
+        if(current_pro2_mode && !bt_ns2_identity(pro_mac))
+            LOG_WRN("[NS2] LE identity unavailable, using chip address\n");
         switch_pro_init(&pro, pro_mac);
         pro_output_queue = xQueueCreate(16, sizeof(pro_output_entry_t));
         if (!pro_output_queue) return -1;
@@ -1855,6 +1859,8 @@ void usbd_hid_get_report(uint8_t busid, uint8_t intf, uint8_t report_id,
             *data=feature_resp_buf;*len=64;
         } else if (report_id >= 0xFC && report_id <= 0xFE) {
             memcpy(feature_resp_buf+1,saved_host_trace+(report_id-0xFC)*HOST_TRACE_SIZE,HOST_TRACE_SIZE);
+            /* Last FC payload byte is reserved. Leave FD/FE and F3-F5 intact. */
+            if(current_pro2_mode && report_id==0xFC) feature_resp_buf[63]=usb_wake_diagnostic();
             *data=feature_resp_buf;*len=64;
         } else if (report_id == 0xFB) {
             feature_resp_buf[0] = 0xFB;

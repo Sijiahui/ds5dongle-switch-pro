@@ -4,6 +4,7 @@
 #include <stdint.h>
 int bt_ns2_advertise(const uint8_t *manufacturer);
 #include <stdbool.h>
+bool bt_ns2_identity(uint8_t addr[6]);
 uint8_t bt_hid_host_last_disconnect_reason(void);
 uint32_t bt_hid_host_disconnect_count(void);
 

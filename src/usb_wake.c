@@ -55,15 +55,51 @@ bool usb_wake_take_reconnect(void)
     return !pad_present;
 }
 static uint64_t stop_at, retry_at, save_at, stop_retry_at;
+static uint8_t staged[6], attempts, last_result;
+static volatile bool staged_valid, dock_seen, lost_dock;
+static volatile uint32_t loss_ms;
+
+/* CherryUSB suppresses SUSPEND after a reset clears the USB address.
+ * Only allow a new user action after a previously registered dock went away. */
+void usb_wake_on_loss(void)
+{
+    staged_valid=false;
+    if (dock_seen && !lost_dock) {
+        loss_ms=(uint32_t)(bflb_mtimer_get_time_us()/1000);
+        lost_dock=true;
+    }
+}
+static bool wake_window(void)
+{
+    return !usb_gamepad_configured() && (host_suspended ||
+        (lost_dock && (uint32_t)(bflb_mtimer_get_time_us()/1000-loss_ms)>=2000));
+}
+static void record_result(uint8_t code)
+{
+    if(last_result!=code && !bt_settings_set_bin("ns2_result",&code,1)) last_result=code;
+}
+uint8_t usb_wake_diagnostic(void)
+{
+    return (config_wake_enabled()?128:0) | (ns2_valid_address(target)?64:0) | (last_result&63);
+}
 
 /* Called by USB task under its command lock. No flash or HCI here. */
 void usb_wake_learn(const uint8_t *p, unsigned len)
 {
-    if (config_wake_enabled() && ns2_learn(target,p,len)) learned = dirty = true;
+    if(!config_wake_enabled() || len<8 || p[1]!=0x91) return;
+    if(p[0]==3 && p[3]==13 && len==16 && ns2_valid_address(p+10)) dock_seen=true;
+    if(p[0]==0x15 && p[3]==1) {
+        staged_valid=len>=16 && p[9] && len==10u+6u*p[9] && ns2_valid_address(p+10);
+        if(staged_valid) memcpy(staged,p+10,6);
+    } else if(p[0]==0x15 && p[3]==3 && len==9 && staged_valid) {
+        staged_valid=false;dock_seen=true;
+        if(memcmp(target,staged,6)) { memcpy(target,staged,6); learned=dirty=true; }
+    } else if(ns2_learn(target,p,len)) learned=dirty=true;
 }
 
 static void console_task(uint64_t now)
 {
+    if (!usb_gamepad_pro2_mode() && !advertising) return;
     bool enabled = usb_gamepad_pro2_mode() && config_wake_enabled();
     if (enabled && !learned) {
         size_t actual = 0;
@@ -75,7 +111,7 @@ static void console_task(uint64_t now)
         dirty = bt_settings_set_bin("ns2_addr",target,6) != 0;
         save_at = now + 5000000;
     }
-    bool asleep = enabled && host_suspended && !usb_gamepad_configured();
+    bool asleep = enabled && wake_window();
     if (advertising && now >= stop_retry_at && (!asleep || now >= stop_at)) {
         int err = bt_ns2_advertise(NULL);
         advertising = err != 0;
@@ -83,12 +119,16 @@ static void console_task(uint64_t now)
         LOG_INF("[NS2] wake stop %d\n",err);
     }
     if (!wake_pending) return;
+    if (!asleep || advertising) { wake_pending=false; attempts=0; return; }
+    if (!ns2_valid_address(target)) { wake_pending=false; record_result(1); return; }
+    if (now < retry_at) return;
     wake_pending = false;
-    if (!asleep || advertising || now < retry_at || !ns2_valid_address(target)) return;
     static uint8_t manufacturer[26];
     ns2_manufacturer(manufacturer,target);
     int err = bt_ns2_advertise(manufacturer);
     advertising = !err;
+    if(err && ++attempts<3) wake_pending=true;
+    else { attempts=0; record_result(!err?(host_suspended?2:4):3); }
     stop_at = now + 3000000;
     retry_at = now + (err ? 500000 : 4000000);
     LOG_INF("[NS2] wake start %d\n",err);
@@ -133,6 +173,8 @@ static void request_host_wake(const char *reason)
 
 void usb_wake_init(void)
 {
+    size_t size=0;
+    if(bt_settings_get_bin("ns2_result",&last_result,1,&size) || size!=1) last_result=0;
     state = WAKE_IDLE;
     host_suspended = false;
     host_resumed = false;
@@ -143,6 +185,7 @@ void usb_wake_init(void)
 void usb_wake_on_suspend(void)
 {
     if (host_suspended) return;
+    staged_valid=false;
     resume_pad = pad_present || reconnect_pending;
     reconnect_pending = false;
     host_suspended = true;
@@ -163,6 +206,7 @@ static volatile bool radio_wake_pending = false;
 
 void usb_wake_on_resume(void)
 {
+    wake_pending=false; attempts=0; staged_valid=false; lost_dock=false;
     if (host_suspended && resume_pad && !pad_present) reconnect_pending = true;
     resume_pad = false;
     if (poweroff_sent && !pad_present) radio_wake_pending = true;
@@ -175,6 +219,8 @@ void usb_wake_on_resume(void)
 
 void usb_wake_on_configured(void)
 {
+    dock_seen=false;
+    wake_pending=false; attempts=0; staged_valid=false; lost_dock=false;
     if (host_suspended && resume_pad && !pad_present) reconnect_pending = true;
     resume_pad = false;
     if (poweroff_sent && !pad_present) radio_wake_pending = true;
@@ -200,7 +246,7 @@ void usb_wake_on_bt_connect(void)
     pad_present = true;
     reconnect_pending = false;
     if (usb_gamepad_pro2_mode()) {
-        if (host_suspended && !usb_gamepad_configured()) wake_pending = true;
+        if (wake_window()) wake_pending = true;
         return;
     }
     bool should_wake = host_suspended &&
@@ -237,7 +283,7 @@ void usb_wake_on_bt_input(const uint8_t *payload, uint16_t len)
     uint8_t b9 = payload[9];
 
     if (usb_gamepad_pro2_mode()) {
-        if (host_suspended && (b9 & 1) && !(prev_b9 & 1) && !usb_gamepad_configured())
+        if ((b9 & 1) && !(prev_b9 & 1) && wake_window())
             wake_pending = true;
         prev_b9 = b9;
         return;

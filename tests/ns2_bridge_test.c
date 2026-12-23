@@ -7,7 +7,8 @@ static struct config_body cfg;
 static bool ready, mode=true;
 static uint64_t clock_us=100;
 static unsigned starts, stops, saves, pc;
-static uint8_t reason=8;
+static uint8_t reason=8,result;
+static unsigned reject;
 uint8_t bt_hid_host_last_disconnect_reason(void) {return reason;}
 static uint8_t address[6]={1,2,3,4,5,6};
 struct config_body *config_get(void) { return &cfg; }
@@ -20,14 +21,16 @@ int bt_hid_host_set_feature_crc(uint8_t id,const uint8_t *p,uint16_t n)
 { (void)id; (void)p; (void)n; return 0; }
 void bt_hid_host_radio_idle(void) { assert(0); }
 int bt_settings_get_bin(const char *key,uint8_t *p,size_t n,size_t *actual)
-{ assert(!strcmp(key,"ns2_addr") && n==6); memcpy(p,address,n); *actual=n; return 0; }
+{ if(!strcmp(key,"ns2_result")){assert(n==1);*p=result;*actual=1;return 0;} assert(!strcmp(key,"ns2_addr") && n==6); memcpy(p,address,n); *actual=n; return 0; }
 int bt_settings_set_bin(const char *key,const uint8_t *p,size_t n)
-{ assert(!strcmp(key,"ns2_addr") && n==6); memcpy(address,p,n); ++saves; return 0; }
+{ if(!strcmp(key,"ns2_result")){assert(n==1);result=*p;return 0;} assert(!strcmp(key,"ns2_addr") && n==6); memcpy(address,p,n); ++saves; return 0; }
 int bt_ns2_advertise(const uint8_t *p)
 {
     if (!p) { ++stops; return 0; }
     assert(!memcmp(p+12,address,6) && p[0]==0x53 && p[1]==5 && p[18]==15);
+    assert(p[7]==0x69 && p[8]==0x20);
     ++starts;
+    if(reject){--reject;return -16;}
     return 0;
 }
 static void wake_test(void)
@@ -39,6 +42,13 @@ static void wake_test(void)
     usb_wake_task();
     assert(!starts);
     cfg.enable_wake=1;
+    uint8_t first[]={3,0x91,0,13,0,8,0,0,1,0,1,2,3,4,5,6};
+    memset(address,0,6);
+    usb_wake_on_bt_connect();usb_wake_task();
+    assert(!starts && result==1 && usb_wake_diagnostic()==129);
+    usb_wake_learn(first,16);usb_wake_task();
+    assert(saves==1 && !starts);
+    saves=0;
     button[7]=1;
     usb_wake_on_bt_input(button,10);
     usb_wake_task();
@@ -46,7 +56,7 @@ static void wake_test(void)
     button[9]=1;
     usb_wake_on_bt_input(button,10);
     usb_wake_task();
-    assert(starts==1 && !pc);
+    assert(starts==1 && !pc && result==2);
     clock_us+=3100000;
     usb_wake_task();
     assert(stops==1);
@@ -83,6 +93,31 @@ static void wake_test(void)
     usb_wake_on_bt_disconnect();
     usb_wake_on_resume();
     assert(!usb_wake_take_reconnect());
+    uint8_t hosts[22]={0x15,0x91,0,1,0,14,0,0,0,2,9,8,7,6,5,4,1,2,3,4,5,6};
+    uint8_t finish[9]={0x15,0x91,0,3,0,1};
+    clock_us+=6000000;
+    usb_wake_learn(hosts,22);usb_wake_task();assert(address[0]==3);
+    usb_wake_learn(finish,9);usb_wake_task();assert(address[0]==9);
+    ready=false;usb_wake_on_suspend();reject=3;
+    usb_wake_on_bt_connect();
+    unsigned before=starts;
+    for(unsigned i=0;i<5;i++){usb_wake_task();clock_us+=500000;}
+    assert(starts==before+3 && result==3 && usb_wake_diagnostic()==195);
+    reject=1;usb_wake_on_bt_connect();usb_wake_task();
+    clock_us+=500000;usb_wake_task();assert(result==2 && starts==before+5);
+    ready=true;usb_wake_on_resume();usb_wake_task();
+    /* A dock reset can leave the USB address at zero, without SUSPEND. */
+    usb_wake_on_configured();ready=false;usb_wake_on_loss();
+    clock_us+=5000000;before=starts;usb_wake_on_bt_connect();usb_wake_task();
+    assert(starts==before);
+    ready=true;usb_wake_on_configured();usb_wake_learn(reg,16);
+    ready=false;usb_wake_on_loss();usb_wake_on_bt_connect();usb_wake_task();
+    assert(starts==before);
+    clock_us+=2100000;usb_wake_task();assert(starts==before);
+    button[9]=0;usb_wake_on_bt_input(button,10);
+    button[9]=1;usb_wake_on_bt_input(button,10);usb_wake_task();
+    assert(starts==before+1 && result==4);
+    ready=true;usb_wake_on_configured();usb_wake_task();
     mode=false;
     usb_wake_on_suspend();
     usb_wake_on_bt_connect();
@@ -149,4 +184,5 @@ int main(void)
     for(unsigned i=0;i<128;i+=2) assert(!samples[i]);
     assert(samples[3]!=0);
     puts("NS2 wake and stereo synthesis passed");
+    return 0;
 }

@@ -1,5 +1,7 @@
 # DualSense 接入 Switch 2 · BL616 接收器
 
+> **当前源码为 A2-HS-R5 唤醒测试版**，基于 [R4 实测提交](https://github.com/Sijiahui/ds5dongle-switch-pro/tree/77815df)。固件编译与软件回归已通过，主机唤醒仍待实测。升级后先在模式 6 开启「高级设置 → 唤醒」并保存，再连接已开机的底座重新注册。见 [Windows 测试、诊断和回退](docs/R5_WAKE_CN.md)。
+
 **A2-HS-R4 已在 Switch 2 底座实测通过主机识别、按键、双摇杆方向和游戏 HD 震动 2。** 使用 DualSense 通过蓝牙连接 BL616，接收器通过 USB 接入底座。实测组合为 LCTech BL616 兼容接收器、USB High-Speed、模式 6。其他板型与 DualSense Edge 需要单独验证。
 
 这次适配基于 [infinitytom 的 r18](https://github.com/infinitytom/ds5dongle-switch-pro/tree/476da5e)，重点是 Switch 2 的输入和震动。**模式 6 暂不提供麦克风、游戏声音或耳机输出。** 使用时请从主机或电视收听游戏声音。
@@ -17,7 +19,7 @@
 
 ## 快速开始
 
-1. **确认版本。** 使用本仓库的 [High-Speed 构建](#构建和测试)，或确认接收器已运行 `NS2HD-A2-HS-R4`。上游在线更新源不提供本次适配。刷写前请确认板型、引脚、闪存布局、完整备份和恢复方式。仓库不含原厂镜像或私人配对数据。
+1. **确认版本。** 使用本仓库的 [High-Speed 构建](#构建和测试)，或确认接收器已运行 `NS2HD-A2-HS-R5`。上游在线更新源不提供本次适配。刷写前请确认板型、引脚、闪存布局、完整备份和恢复方式。仓库不含原厂镜像或私人配对数据。
 2. **配对。** 将接收器插到电脑，手柄关机后同时按住 **Create + PS**，直到蓝灯快速闪烁。首次配对完成后，按 PS 即可回连。若 PS 会启动原主机，先用组合键进入配对状态。
 3. **进入模式 6。** 手柄连上后，同时按住 **PS + Options + ↓** 约 2 秒。也可以在本地配置页选择 Switch 2 Pro 并保存。切换成功后接收器会重启，电脑上显示为 `057E:2069`。
 4. **连接底座。** 在 Switch 2 上开启「Pro 手柄的有线通信」，将接收器直接插到底座，按 PS 回连。需要注册时，在手柄界面按 L1 + R1。进入支持震动的游戏，分别检查两根摇杆和震动。
@@ -80,7 +82,7 @@ call build_windows.bat build
 CMAKE_POLICY_VERSION_MINIMUM=3.5 BOARD_TYPE=lctech616 USB_SPEED=hs bash build_macos.sh build
 ```
 
-主固件生成在 `firmware/lctech616/ds5dongle-lctech616-hs.bin`。历史 [HS 构建记录](HS-release/README.md) 中的 A2/A3 校验值和刷写白名单仅适用于当时的版本。请勿使用旧版白名单刷入 R4。
+主固件生成在 `firmware/lctech616/ds5dongle-lctech616-hs.bin`。历史 [HS 构建记录](HS-release/README.md) 中的 A2/A3 校验值和刷写白名单仅适用于当时的版本。请勿使用旧版白名单刷入 R4 或 R5。
 
 **离线回归**（Node.js、Python 3、C 编译器）
 
